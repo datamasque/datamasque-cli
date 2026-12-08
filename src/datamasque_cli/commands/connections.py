@@ -21,7 +21,7 @@ from datamasque.client.models.connection import (
     S3ConnectionConfig,
     SnowflakeConnectionConfig,
 )
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from datamasque_cli.client import get_client, resolve_connection
 from datamasque_cli.errors import ErrorCode, abort, abort_api_error, confirm_or_abort, require_id_or_abort
@@ -220,15 +220,15 @@ def create_connection(
 
 def _create_from_file(client: DataMasqueClient, file: Path, project: str | None) -> None:
     """Create a connection from a JSON file, in the project `--project` names when given."""
-    data = read_json_object_or_abort(file)
+    data = dict[str, JsonValue | DatabaseType](read_json_object_or_abort(file))
     raw_type = data.pop("type", "database")
     if not isinstance(raw_type, str):
         abort(f'{file}: "type" must be a string.', code=ErrorCode.INVALID_INPUT)
     conn_type = _parse_connection_type(raw_type)
 
-    # Keep the JSON value as a string; the connection model validates it back to `DatabaseType`.
+    # Convert db_type string to enum for database connections.
     if conn_type is ConnectionType.DATABASE and "database_type" in data:
-        data["database_type"] = DatabaseType(data["database_type"]).value
+        data["database_type"] = DatabaseType(data["database_type"])
 
     klass = _CONNECTION_CLASSES[conn_type]
     try:

@@ -247,7 +247,7 @@ def start_run(
         name=run_name,
         connection=str(source.id),
         ruleset=ruleset_id,
-        mask_type=MaskType(source_mask_type),
+        mask_type=cast(MaskType, source_mask_type),
         destination_connection=destination_id,
         options=MaskingRunOptions.model_validate(_parse_options(options)),
     )
