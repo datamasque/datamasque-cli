@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from http import HTTPStatus
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import NotRequired, TypedDict, cast
 
 import typer
 from datamasque.client import DataMasqueClient
@@ -154,8 +154,8 @@ def _resolve_connection_id(
             c for c in client.list_connections() if c.name == name_or_id and c.project == reference_project
         ]
         if own_project_connections:
-            return own_project_connections[0].id
-    return resolve_connection(client, name_or_id, project).id
+            return cast(ConnectionId, own_project_connections[0].id)
+    return cast(ConnectionId, resolve_connection(client, name_or_id, project).id)
 
 
 def _option_overrides(
