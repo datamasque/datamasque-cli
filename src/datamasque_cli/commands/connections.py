@@ -226,9 +226,9 @@ def _create_from_file(client: DataMasqueClient, file: Path, project: str | None)
         abort(f'{file}: "type" must be a string.', code=ErrorCode.INVALID_INPUT)
     conn_type = _parse_connection_type(raw_type)
 
-    # Convert db_type string to enum for database connections.
+    # Keep the JSON value as a string; the connection model validates it back to `DatabaseType`.
     if conn_type is ConnectionType.DATABASE and "database_type" in data:
-        data["database_type"] = DatabaseType(data["database_type"])
+        data["database_type"] = DatabaseType(data["database_type"]).value
 
     klass = _CONNECTION_CLASSES[conn_type]
     try:
