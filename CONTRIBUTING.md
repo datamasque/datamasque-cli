@@ -140,11 +140,11 @@ Run the integration suite before opening an MR that touches server interactions
 ```console
 make lint     # ruff check
 make format   # ruff format + import sorting
-make mypy     # strict mypy on src/
+make ty       # ty on src/
 make check    # all of the above plus tests
 ```
 
-`mypy` runs in strict mode with `disallow_untyped_defs`.
+`ty` checks `src/`.
 
 ## Code style
 
@@ -240,7 +240,7 @@ trigger the `Release (TestPyPI)` workflow manually from the GitHub Actions tab.
 |---------------------------------------------|----------------------------------|
 | [uv](https://docs.astral.sh/uv/)            | Package manager                  |
 | [ruff](https://docs.astral.sh/ruff/)        | Linting + formatting             |
-| [mypy](https://mypy-lang.org/)              | Type checking (strict mode)      |
+| [ty](https://docs.astral.sh/ty/)              | Type checking                    |
 | [pytest](https://pytest.org/)               | Testing                          |
 | [Typer](https://typer.tiangolo.com/)        | CLI framework                    |
 

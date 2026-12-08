@@ -57,8 +57,6 @@ def _abort_if_unsupported(exc: DataMasqueApiError) -> None:
 def _list_or_abort(client: DataMasqueClient) -> list[TableReference]:
     """Return every table reference, or abort with the reason the listing failed."""
     try:
-        # `datamasque.*` is exempted from mypy's `follow_imports`, so the SDK call resolves to
-        # `Any` here even though `list_table_references` itself declares `-> list[TableReference]`.
         references: list[TableReference] = client.list_table_references()
         return references
     except DataMasqueApiError as exc:
