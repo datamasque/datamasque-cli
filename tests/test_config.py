@@ -110,4 +110,4 @@ legacy_field = "ignored"
 def test_profile_rejects_non_string_url() -> None:
     """pydantic enforces field types; non-string urls should fail fast."""
     with pytest.raises(pydantic.ValidationError):
-        Profile(url=123, username="u", password="p")  # type: ignore[arg-type]
+        Profile(url=123, username="u", password="p")  # ty: ignore[invalid-argument-type] - deliberate non-string URL

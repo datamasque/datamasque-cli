@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from http import HTTPStatus
 from pathlib import Path
+from typing import NotRequired, TypedDict
 
 import typer
 from datamasque.client import DataMasqueClient
@@ -34,6 +35,15 @@ app = typer.Typer(
     ),
     no_args_is_help=True,
 )
+
+
+class _OptionOverrides(TypedDict):
+    format: NotRequired[TableReferenceFormat]
+    delimiter: NotRequired[str]
+    encoding: NotRequired[str]
+    quotechar: NotRequired[str]
+    null_string: NotRequired[str]
+
 
 _SOURCE_HELP = "File path within the connection (file connections), or a dotted schema.table (database connections)"
 _CSV_OPTION_HELP = "(file connections using --format csv only)"
@@ -154,9 +164,9 @@ def _option_overrides(
     encoding: str | None,
     quotechar: str | None,
     null_string: str | None,
-) -> dict[str, object]:
+) -> _OptionOverrides:
     """Return only the format/CSV fields that were explicitly passed."""
-    overrides: dict[str, object] = {}
+    overrides: _OptionOverrides = {}
     if file_format is not None:
         overrides["format"] = file_format
     if delimiter is not None:

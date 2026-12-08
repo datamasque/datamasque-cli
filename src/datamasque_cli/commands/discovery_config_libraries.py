@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
+from typing import cast
 
 import typer
 from datamasque.client import DataMasqueClient
 from datamasque.client.exceptions import DataMasqueApiError
-from datamasque.client.models.discovery_config_library import DiscoveryConfigLibrary
+from datamasque.client.models.discovery_config_library import DiscoveryConfigLibrary, DiscoveryConfigLibraryId
 from datamasque.client.models.status import ValidationErrorDetails
 
 from datamasque_cli.client import get_client
@@ -35,7 +36,7 @@ def _find_library(client: DataMasqueClient, name: str, project: str | None) -> D
     matches = [lib for lib in client.list_discovery_config_libraries() if lib.name == name]
     matches = filter_by_project(matches, resolve_optional_project(client, project))
     found = require_single_or_abort(client, matches, f"Discovery config library '{name}'")
-    return client.get_discovery_config_library(found.id)
+    return client.get_discovery_config_library(cast(DiscoveryConfigLibraryId, found.id))
 
 
 @app.command("list")
@@ -136,7 +137,7 @@ def delete_library(
         confirm_or_abort(f"Delete discovery config library '{name}'?")
 
     try:
-        client.delete_discovery_config_library_by_id_if_exists(lib.id, force=force)
+        client.delete_discovery_config_library_by_id_if_exists(cast(DiscoveryConfigLibraryId, lib.id), force=force)
     except DataMasqueApiError as exc:
         abort_api_error(
             f"Failed to delete discovery config library '{name}'",

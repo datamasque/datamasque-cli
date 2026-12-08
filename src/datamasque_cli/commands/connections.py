@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 
@@ -78,7 +79,7 @@ def _format_role(conn: ConnectionConfig) -> str:
 app = typer.Typer(help="Manage database and file connections.", no_args_is_help=True)
 
 # Maps `ConnectionType` to the corresponding pydantic config class.
-_CONNECTION_CLASSES: dict[ConnectionType, type[ConnectionConfig]] = {
+_CONNECTION_CLASSES: dict[ConnectionType, Callable[..., ConnectionConfig]] = {
     ConnectionType.DATABASE: DatabaseConnectionConfig,
     ConnectionType.S3: S3ConnectionConfig,
     ConnectionType.AZURE: AzureConnectionConfig,
@@ -261,7 +262,7 @@ def _build_connection_config(
     parsed_type = _parse_connection_type(conn_type)
 
     if parsed_type is ConnectionType.DATABASE:
-        if not all([host, port, database, user, password, db_type]):
+        if not (host and port and database and user and password and db_type):
             abort(
                 "Database connections require: --host, --port, --database, --user, --password, --db-type",
                 code=ErrorCode.INVALID_INPUT,
