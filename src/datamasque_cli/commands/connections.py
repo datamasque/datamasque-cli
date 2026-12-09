@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from datamasque.client.models.connection import (
     S3ConnectionConfig,
     SnowflakeConnectionConfig,
 )
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from datamasque_cli.client import get_client, resolve_connection
 from datamasque_cli.errors import ErrorCode, abort, abort_api_error, confirm_or_abort, require_id_or_abort
@@ -78,7 +79,7 @@ def _format_role(conn: ConnectionConfig) -> str:
 app = typer.Typer(help="Manage database and file connections.", no_args_is_help=True)
 
 # Maps `ConnectionType` to the corresponding pydantic config class.
-_CONNECTION_CLASSES: dict[ConnectionType, type[ConnectionConfig]] = {
+_CONNECTION_CLASSES: dict[ConnectionType, Callable[..., ConnectionConfig]] = {
     ConnectionType.DATABASE: DatabaseConnectionConfig,
     ConnectionType.S3: S3ConnectionConfig,
     ConnectionType.AZURE: AzureConnectionConfig,
@@ -219,7 +220,7 @@ def create_connection(
 
 def _create_from_file(client: DataMasqueClient, file: Path, project: str | None) -> None:
     """Create a connection from a JSON file, in the project `--project` names when given."""
-    data = read_json_object_or_abort(file)
+    data = dict[str, JsonValue | DatabaseType](read_json_object_or_abort(file))
     raw_type = data.pop("type", "database")
     if not isinstance(raw_type, str):
         abort(f'{file}: "type" must be a string.', code=ErrorCode.INVALID_INPUT)
@@ -261,7 +262,7 @@ def _build_connection_config(
     parsed_type = _parse_connection_type(conn_type)
 
     if parsed_type is ConnectionType.DATABASE:
-        if not all([host, port, database, user, password, db_type]):
+        if not (host and port and database and user and password and db_type):
             abort(
                 "Database connections require: --host, --port, --database, --user, --password, --db-type",
                 code=ErrorCode.INVALID_INPUT,

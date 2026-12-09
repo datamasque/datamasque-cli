@@ -45,7 +45,7 @@ dm = "datamasque_cli.main:main"
 dev = [
     "pytest>=8.0",
     "ruff>=0.9",
-    "mypy>=1.10",
+    "ty==1.2.0",
     "types-requests>=2.31",
     "deptry>=0.25.1",
 ]
@@ -108,19 +108,12 @@ ignore = [
 [tool.ruff.lint.isort]
 known-first-party = ["datamasque_cli"]
 
-[tool.mypy]
-python_version = "3.11"
-strict = true
-warn_return_any = true
-warn_unused_configs = true
-disallow_untyped_defs = true
+[tool.ty.environment]
+python-version = "3.11"
 
-[[tool.mypy.overrides]]
-module = ["datamasque.*"]
-ignore_missing_imports = true
-# The library's __all__ doesn't list all public names,
-# and type signatures change between versions.
-follow_imports = "skip"
+[tool.ty.analysis]
+allowed-unresolved-imports = ["datamasque.**"]
+strict-equality-semantics = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

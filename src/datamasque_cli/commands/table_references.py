@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from http import HTTPStatus
 from pathlib import Path
+from typing import NotRequired, TypedDict, cast
 
 import typer
 from datamasque.client import DataMasqueClient
@@ -35,6 +36,15 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 
+
+class _OptionOverrides(TypedDict):
+    format: NotRequired[TableReferenceFormat]
+    delimiter: NotRequired[str]
+    encoding: NotRequired[str]
+    quotechar: NotRequired[str]
+    null_string: NotRequired[str]
+
+
 _SOURCE_HELP = "File path within the connection (file connections), or a dotted schema.table (database connections)"
 _CSV_OPTION_HELP = "(file connections using --format csv only)"
 _CREATE_FORMAT_HELP = "csv if unset (server default), or parquet — file connections only, never inferred from --source"
@@ -57,8 +67,6 @@ def _abort_if_unsupported(exc: DataMasqueApiError) -> None:
 def _list_or_abort(client: DataMasqueClient) -> list[TableReference]:
     """Return every table reference, or abort with the reason the listing failed."""
     try:
-        # `datamasque.*` is exempted from mypy's `follow_imports`, so the SDK call resolves to
-        # `Any` here even though `list_table_references` itself declares `-> list[TableReference]`.
         references: list[TableReference] = client.list_table_references()
         return references
     except DataMasqueApiError as exc:
@@ -146,8 +154,8 @@ def _resolve_connection_id(
             c for c in client.list_connections() if c.name == name_or_id and c.project == reference_project
         ]
         if own_project_connections:
-            return own_project_connections[0].id
-    return resolve_connection(client, name_or_id, project).id
+            return cast(ConnectionId, own_project_connections[0].id)
+    return cast(ConnectionId, resolve_connection(client, name_or_id, project).id)
 
 
 def _option_overrides(
@@ -156,9 +164,9 @@ def _option_overrides(
     encoding: str | None,
     quotechar: str | None,
     null_string: str | None,
-) -> dict[str, object]:
+) -> _OptionOverrides:
     """Return only the format/CSV fields that were explicitly passed."""
-    overrides: dict[str, object] = {}
+    overrides: _OptionOverrides = {}
     if file_format is not None:
         overrides["format"] = file_format
     if delimiter is not None:

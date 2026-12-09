@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -10,6 +10,7 @@ from datamasque.client import RunId
 from datamasque.client.exceptions import DataMasqueApiError
 from datamasque.client.models.ruleset import RulesetType
 from datamasque.client.models.runs import MaskingRunRequest, RunInfo
+from requests import Response
 from typer.testing import CliRunner
 
 from datamasque_cli.commands.runs import (
@@ -517,7 +518,7 @@ def test_run_report_aborts_with_friendly_message_on_404(
 ) -> None:
     mock_get_client.return_value = mock_client
     mock_client.get_run_report.side_effect = DataMasqueApiError(
-        "404 Not Found", response=SimpleNamespace(status_code=404)
+        "404 Not Found", response=cast(Response, SimpleNamespace(status_code=404))
     )
 
     result = runner.invoke(app, ["run", "report", "42"])

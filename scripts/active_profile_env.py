@@ -14,7 +14,7 @@ import sys
 try:
     import tomllib
 except ImportError:
-    import tomli as tomllib  # type: ignore[no-redef]
+    import tomli as tomllib
 
 path = os.path.expanduser("~/.config/datamasque-cli/config.toml")
 
