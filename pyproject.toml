@@ -45,7 +45,7 @@ dm = "datamasque_cli.main:main"
 dev = [
     "pytest>=8.0",
     "ruff>=0.9",
-    "ty==1.0.0",
+    "ty==1.2.0",
     "types-requests>=2.31",
     "deptry>=0.25.1",
 ]
