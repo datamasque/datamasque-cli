@@ -9,7 +9,7 @@ import pytest
 from datamasque.client import RunId
 from datamasque.client.exceptions import DataMasqueApiError
 from datamasque.client.models.ruleset import RulesetType
-from datamasque.client.models.runs import MaskingRunRequest, RunInfo
+from datamasque.client.models.runs import MaskingRunRequest, MaskType, RunInfo
 from requests import Response
 from typer.testing import CliRunner
 
@@ -162,6 +162,7 @@ def test_start_run_passes_connection_type_to_ruleset_resolver(mock_get_client: M
     (call,) = client.start_masking_run.call_args_list
     request: MaskingRunRequest = call.args[0]
     assert request.ruleset == "20"
+    assert request.mask_type is MaskType.file
 
 
 @patch(f"{MODULE}.get_client")
