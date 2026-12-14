@@ -143,7 +143,10 @@ def test_start_run_uses_connection_name_for_run_label(
 
 
 @patch(f"{MODULE}.get_client")
-def test_start_run_passes_connection_type_to_ruleset_resolver(mock_get_client: MagicMock, runner: CliRunner) -> None:
+@patch(f"{MODULE}.MaskingRunRequest", wraps=MaskingRunRequest)
+def test_start_run_passes_connection_type_to_ruleset_resolver(
+    mock_masking_run_request: MagicMock, mock_get_client: MagicMock, runner: CliRunner
+) -> None:
     client = with_projects(MagicMock())
     mock_get_client.return_value = client
     client.list_connections.return_value = [
@@ -162,7 +165,8 @@ def test_start_run_passes_connection_type_to_ruleset_resolver(mock_get_client: M
     (call,) = client.start_masking_run.call_args_list
     request: MaskingRunRequest = call.args[0]
     assert request.ruleset == "20"
-    assert request.mask_type is MaskType.file
+    # Pydantic converts a plain "file" string too, so check the argument before validation.
+    assert mock_masking_run_request.call_args.kwargs["mask_type"] is MaskType.file
 
 
 @patch(f"{MODULE}.get_client")
