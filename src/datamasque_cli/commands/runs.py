@@ -7,11 +7,13 @@ import time
 from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path
+from typing import Protocol, cast
 
 import typer
 from datamasque.client import DataMasqueClient, RunId
 from datamasque.client.exceptions import DataMasqueApiError, InvalidLibraryError, RunNotCancellableError
-from datamasque.client.models.runs import MaskingRunOptions, MaskingRunRequest, RunInfo
+from datamasque.client.models.connection import ConnectionConfig
+from datamasque.client.models.runs import MaskingRunOptions, MaskingRunRequest, MaskType, RunInfo
 
 from datamasque_cli.client import get_client, resolve_connection
 from datamasque_cli.errors import ErrorCode, abort, abort_api_error, abort_if_not_found
@@ -181,6 +183,15 @@ def _parse_options(pairs: list[str]) -> dict[str, object]:
     return parsed
 
 
+class _ConnectionWithMaskType(Protocol):
+    mask_type: str
+
+
+def _get_mask_type(connection: ConnectionConfig) -> str:
+    """Return the mask type attribute the SDK sets on every concrete connection."""
+    return cast(_ConnectionWithMaskType, connection).mask_type
+
+
 @app.command("start")
 def start_run(
     connection: str = typer.Option(..., "--connection", "-c", help="Source connection name or ID"),
@@ -204,12 +215,13 @@ def start_run(
     client = get_client(profile)
 
     source = resolve_connection(client, connection, project)
-    ruleset_id = _resolve_ruleset_id(client, ruleset, mask_type=source.mask_type, project=project)
+    source_mask_type = _get_mask_type(source)
+    ruleset_id = _resolve_ruleset_id(client, ruleset, mask_type=source_mask_type, project=project)
 
     # Without `destination_connection` in the payload the server defaults
     # `mask_type` to `database`, so a file source produces a confusing
     # "source must be a database connection" error. Reject client-side.
-    if source.mask_type == "file" and destination is None:
+    if source_mask_type == "file" and destination is None:
         abort(
             f"File masking requires a destination connection (source '{source.name}' is a file-type connection).",
             code=ErrorCode.INVALID_INPUT,
@@ -222,10 +234,11 @@ def start_run(
     destination_id: str | None = None
     if destination is not None:
         dest = resolve_connection(client, destination, project)
-        if dest.mask_type != source.mask_type:
+        destination_mask_type = _get_mask_type(dest)
+        if destination_mask_type != source_mask_type:
             abort(
-                f"Connection type mismatch: source '{source.name}' is {source.mask_type} "
-                f"but destination '{dest.name}' is {dest.mask_type}.",
+                f"Connection type mismatch: source '{source.name}' is {source_mask_type} "
+                f"but destination '{dest.name}' is {destination_mask_type}.",
                 code=ErrorCode.INVALID_INPUT,
             )
         destination_id = str(dest.id)
@@ -234,7 +247,7 @@ def start_run(
         name=run_name,
         connection=str(source.id),
         ruleset=ruleset_id,
-        mask_type=source.mask_type,
+        mask_type=MaskType(source_mask_type),
         destination_connection=destination_id,
         options=MaskingRunOptions.model_validate(_parse_options(options)),
     )

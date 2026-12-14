@@ -1,4 +1,4 @@
-.PHONY: install lint format mypy test test-integration test-integration-local check build smoke release-patch release-minor release-major
+.PHONY: install lint format ty test test-integration test-integration-local check build smoke release-patch release-minor release-major
 
 install:
 	uv sync
@@ -11,8 +11,8 @@ format:
 	uv run ruff format src/ tests/
 	uv run ruff check --fix --select I src/ tests/
 
-mypy:
-	uv run mypy src/
+ty:
+	uv run ty check src/
 
 test:
 	uv run pytest
@@ -26,7 +26,7 @@ test-integration:
 test-integration-local:
 	@eval "$$(python3 scripts/active_profile_env.py)" && uv run pytest -m integration
 
-check: lint format-check mypy test smoke
+check: lint format-check ty test smoke
 
 format-check:
 	uv run ruff format --check src/ tests/

@@ -11,7 +11,7 @@ from datamasque.client.models.ruleset_library import RulesetLibrary
 from datamasque.client.models.status import ValidationStatus
 
 from datamasque_cli.client import get_client
-from datamasque_cli.errors import abort_api_error, abort_if_invalid, confirm_or_abort
+from datamasque_cli.errors import abort_api_error, abort_if_invalid, confirm_or_abort, require_id_or_abort
 from datamasque_cli.fileio import read_text_or_abort
 from datamasque_cli.output import print_info, print_success, render_output, should_emit_json
 from datamasque_cli.projects import (
@@ -32,7 +32,7 @@ def _find_library(client: DataMasqueClient, name: str, project: str | None) -> R
     matches = [lib for lib in client.list_ruleset_libraries() if lib.name == name]
     matches = filter_by_project(matches, resolve_optional_project(client, project))
     found = require_single_or_abort(client, matches, f"Library '{name}'")
-    return client.get_ruleset_library(found.id)
+    return client.get_ruleset_library(require_id_or_abort(found.id, f"ruleset library '{name}'"))
 
 
 @app.command("list")
@@ -120,7 +120,9 @@ def delete_library(
         confirm_or_abort(f"Delete library '{name}'?")
 
     try:
-        client.delete_ruleset_library_by_id_if_exists(lib.id, force=force)
+        client.delete_ruleset_library_by_id_if_exists(
+            require_id_or_abort(lib.id, f"ruleset library '{name}'"), force=force
+        )
     except DataMasqueApiError as exc:
         abort_api_error(
             f"Failed to delete library '{name}'",
@@ -146,7 +148,7 @@ def validate_library(
     lib = _find_library(client, name, project)
 
     try:
-        validated = client.validate_ruleset_library(lib.id)
+        validated = client.validate_ruleset_library(require_id_or_abort(lib.id, f"ruleset library '{name}'"))
     except DataMasqueApiError as exc:
         abort_api_error(f"Failed to validate library '{name}'", exc)
     abort_if_invalid(f"Library '{name}'", validated.is_valid, validated.validation_errors)
@@ -194,7 +196,7 @@ def library_usage(
     client = get_client(profile)
     lib = _find_library(client, name, project)
 
-    rulesets = client.list_rulesets_using_library(lib.id)
+    rulesets = client.list_rulesets_using_library(require_id_or_abort(lib.id, f"ruleset library '{name}'"))
     names = get_project_names_by_reference(client)
 
     data = [

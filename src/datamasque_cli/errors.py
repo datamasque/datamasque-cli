@@ -9,16 +9,26 @@ from typing import NoReturn, NotRequired, TypedDict, TypeVar
 
 import typer
 from datamasque.client.exceptions import DataMasqueApiError
+from datamasque.client.models.connection import ConnectionId
 from datamasque.client.models.discovery_config import DiscoveryConfigId
 from datamasque.client.models.discovery_config_library import DiscoveryConfigLibraryId
 from datamasque.client.models.ruleset import RulesetId
 from datamasque.client.models.ruleset_library import RulesetLibraryId
 from datamasque.client.models.status import ValidationErrorDetails, ValidationStatus
+from datamasque.client.models.table_reference import TableReferenceId
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from datamasque_cli.output import console, is_agent_context, print_error
 
-AnyId = TypeVar("AnyId", DiscoveryConfigId, DiscoveryConfigLibraryId, RulesetId, RulesetLibraryId)
+AnyId = TypeVar(
+    "AnyId",
+    ConnectionId,
+    DiscoveryConfigId,
+    DiscoveryConfigLibraryId,
+    RulesetId,
+    RulesetLibraryId,
+    TableReferenceId,
+)
 
 
 class ErrorEnvelope(TypedDict):

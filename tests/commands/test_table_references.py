@@ -4,6 +4,7 @@ import json
 from http import HTTPStatus
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from datamasque.client import DataMasqueClient
@@ -23,7 +24,7 @@ def _mock_client() -> MagicMock:
 
 
 def _reference(**overrides: object) -> TableReference:
-    defaults: dict[str, object] = {
+    defaults: dict[str, Any] = {
         "name": "customer_identities",
         "connection": "conn-1",
         "source": "in/customers.csv",
