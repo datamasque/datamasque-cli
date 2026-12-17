@@ -162,7 +162,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "datamasque-python", specifier = ">=1.6.0,<2" },
+    { name = "datamasque-python", git = "https://github.com/datamasque/datamasque-python?branch=DM-4906-install-licenses-that-require-activiation-as-pending-and-show-the-activation-request" },
     { name = "pydantic", specifier = ">=2.5,<3" },
     { name = "rich", specifier = ">=13.8" },
     { name = "tomli-w", specifier = ">=1.0.0,<2" },
@@ -180,15 +180,11 @@ dev = [
 
 [[package]]
 name = "datamasque-python"
-version = "1.6.0"
-source = { registry = "https://pypi.org/simple" }
+version = "1.10.0"
+source = { git = "https://github.com/datamasque/datamasque-python?branch=DM-4906-install-licenses-that-require-activiation-as-pending-and-show-the-activation-request#aa20509ce0e26a02041868ff866fbdd0d52ebd84" }
 dependencies = [
     { name = "pydantic" },
     { name = "requests" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/dd/78/930fbd2cecf2d5896908370d437cd2f1d242e9100b7f064e4d287894574e/datamasque_python-1.6.0.tar.gz", hash = "sha256:d97d2320a4e802b52c3dd0a4b2b6f0d247f50d944b2f35d810f0c88ac0493481", size = 259133, upload-time = "2026-11-20T01:39:31.755Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/4e/87/749bb0310b7dfb48857d6e2767ea89ab591ff412d26a80ef5c3c4da11a93/datamasque_python-1.6.0-py3-none-any.whl", hash = "sha256:2f57e6fe6857e80adad0da1d2bc33e9b46be150c0328541f70b61159805ed68a", size = 108255, upload-time = "2026-11-20T01:39:30.272Z" },
 ]
 
 [[package]]

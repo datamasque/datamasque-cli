@@ -68,6 +68,16 @@ def with_projects(client: MagicMock, *projects: Project) -> MagicMock:
     return client
 
 
+def unwrap(console_output: str) -> str:
+    """
+    Return `console_output` on one line.
+
+    The console wraps a long message at a width the test does not set,
+    so a test compares a whole message with the line breaks removed.
+    """
+    return " ".join(console_output.split())
+
+
 def make_api_response(data: Any, *, is_ok: bool = True) -> MagicMock:
     resp = MagicMock()
     resp.json.return_value = data

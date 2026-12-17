@@ -111,7 +111,7 @@ or set `DATAMASQUE_VERIFY_SSL=false` to skip verification per call.
 ## Projects
 
 Every connection, ruleset, library, discovery config, seed, file and table reference belongs to one project.
-This CLI needs a DataMasque version with projects (v3.26.22.0 or later); use an earlier CLI release with older versions.
+This CLI needs DataMasque v3.26.23.0 or later; use an earlier CLI release with older versions.
 
 - `--project` takes a project name (any case) or its numeric ID.
 - List commands show each resource's project, and `--project` lists only that project's resources
@@ -341,12 +341,58 @@ dm files delete snowflake-key mykey             # Delete an uploaded file
 dm system health                                # Instance health check
 dm system licence                               # Licence information
 dm system upload-licence ./licence.lic          # Upload a licence file
+dm system licence-activation-request            # Show the activation request code for the pending licence
+dm system abandon-pending-licence               # Remove the pending licence
 dm system logs -o logs.tar.gz                   # Download application logs
 dm system admin-install --email admin@co.com    # Initial admin setup
 dm system set-locality AU                       # Set system locality
 dm system ai-engine show                        # Show the configured AI Engine URL
 dm system ai-engine set <URL>                   # Point DataMasque at an AI Engine
 ```
+
+#### Licences that require activation
+
+A licence that requires activation does not replace a licence that is already installed.
+DataMasque keeps it pending, and any licence already installed stays in effect.
+With no licence installed, DataMasque cannot mask until the pending licence is activated.
+
+1. Upload the licence with `dm system upload-licence`, which reports it as pending.
+2. Run `dm system licence-activation-request` to get the activation request code.
+   It also shows the environment fingerprint, for information only.
+   This is the identity of the platform DataMasque runs on, such as `ec2:i-0123456789abcdef0`,
+   and the activation is tied to it.
+   A platform with no identity, such as a VM outside a cloud platform,
+   shows `none on this platform`. This is not an error.
+   The code changes when the pending licence is abandoned or replaced,
+   DataMasque moves to another platform, or DataMasque restarts.
+   Run the command again after any of these.
+3. Paste the code into the activation page of the
+   [DataMasque Portal](https://portal.datamasque.com), which gives you a response code.
+
+`dm` cannot submit the response code.
+
+To discard the pending licence and keep the installed licence,
+run `dm system abandon-pending-licence`, with `--yes` to skip the confirmation.
+
+`dm system upload-licence --json` gives the uploaded licence with a `status`
+of `installed` or `pending`, so a script can tell whether the licence is in effect:
+
+```console
+dm system upload-licence ./licence.lic --json | jq -r .status   # installed | pending
+```
+
+`dm system licence` shows `requires_activation` and `is_activated`.
+DataMasque cannot mask when `requires_activation` is `true` and `is_activated` is `false`,
+and `dm auth status` then warns that the licence is not activated.
+The exception is a DataMasque instance that was switched from its licence file
+to an AWS Contract License, has licence checkout enabled,
+and whose licence file is not a Dynamic licence.
+It masks under the contract, so the licence file does not need activating
+and `dm auth status` does not warn.
+With checkout disabled, DataMasque falls back to the licence file,
+so the licence must be activated and `dm auth status` warns.
+Both fields are `null` in `--json` output, and blank in the table,
+on a DataMasque version without licence activation.
 
 ## JSON output
 
