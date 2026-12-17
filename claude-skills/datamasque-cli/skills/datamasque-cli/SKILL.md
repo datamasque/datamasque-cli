@@ -70,7 +70,11 @@ Pass repeated `--options key=value` for server-side knobs
   exists in two projects; pass `--project` to pick one.
   `dm projects` creates, renames and deletes projects (delete needs `--to`, the
   project that takes its resources, or `--delete-resources`, which deletes
-  them with the project). `dm resources move --to <project>` moves
+  them with the project). Before `--delete-resources`, run the same command
+  with `--check`: it reports how many resources the delete removes, or exits
+  `conflict` and lists what still uses them. The delete asks for confirmation;
+  pass `--yes` only after the user agrees to lose the resources.
+  `dm resources move --to <project>` moves
   resources selected by `--project`, `--type`, `--search` or exact names; it
   moves nothing and exits `conflict` when any of them clashes with the
   destination. Add `--check` to only preview.

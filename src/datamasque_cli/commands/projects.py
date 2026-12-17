@@ -14,7 +14,7 @@ from datamasque.client.models.project import (
 
 from datamasque_cli.client import get_client
 from datamasque_cli.errors import ErrorCode, abort, abort_api_error, confirm_or_abort
-from datamasque_cli.output import print_success, render_output
+from datamasque_cli.output import describe_resource_count, print_success, render_output
 from datamasque_cli.projects import PROJECT_OPTION_HELP, find_named_project, get_named_project, resolve_project
 
 app = typer.Typer(help="Manage projects.", no_args_is_help=True)
@@ -25,9 +25,12 @@ DELETE_CONFLICT_MESSAGE = "The project's resources cannot be deleted"
 
 def _describe_resources(count: int | None) -> str:
     """Describe a project's resources by their number, which a server that does not report it leaves as `None`."""
-    if count is None:
-        return "all of its resources"
-    return "its 1 resource" if count == 1 else f"its {count} resources"
+    return "all of its resources" if count is None else f"its {describe_resource_count(count)}"
+
+
+def _get_conflict_message(target: Project | None) -> str:
+    """Return the message for a delete that conflicts stop: a move to `target`, or a delete of the resources."""
+    return MOVE_CONFLICT_MESSAGE if target is not None else DELETE_CONFLICT_MESSAGE
 
 
 def _build_project_row(project: Project) -> dict[str, object]:
@@ -135,9 +138,7 @@ def update_project(
     print_success(f"Project '{updated.name}' updated.")
 
 
-def _check_delete_or_abort(
-    client: DataMasqueClient, project: Project, target: Project | None, conflict_message: str
-) -> ProjectDeleteCheck:
+def _check_delete_or_abort(client: DataMasqueClient, project: Project, target: Project | None) -> ProjectDeleteCheck:
     """
     Return the server's check of deleting `project`, or abort when a conflict prevents the delete.
 
@@ -148,7 +149,7 @@ def _check_delete_or_abort(
     except DataMasqueApiError as exc:
         abort_api_error(f"Failed to check project '{project.name}'", exc)
     if check.conflicts:
-        abort(conflict_message, code=ErrorCode.CONFLICT, details=[c.detail for c in check.conflicts])
+        abort(_get_conflict_message(target), code=ErrorCode.CONFLICT, details=[c.detail for c in check.conflicts])
     return check
 
 
@@ -159,7 +160,9 @@ def delete_project(
     is_deleting_resources: bool = typer.Option(
         False, "--delete-resources", help="Delete the project's resources instead of moving them"
     ),
-    is_check_only: bool = typer.Option(False, "--check", help="Only list what would stop the delete"),
+    is_check_only: bool = typer.Option(
+        False, "--check", help="Only check the delete: list what would stop it, and count the resources"
+    ),
     profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
     is_confirmed: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation"),
 ) -> None:
@@ -179,27 +182,26 @@ def delete_project(
     projects = client.list_projects()
     found = get_named_project(projects, project)
     target = None if destination is None else get_named_project(projects, destination)
-    conflict_message = MOVE_CONFLICT_MESSAGE if target is not None else DELETE_CONFLICT_MESSAGE
 
     if is_check_only:
-        resources = _describe_resources(_check_delete_or_abort(client, found, target, conflict_message).resource_count)
+        resources = _describe_resources(_check_delete_or_abort(client, found, target).resource_count)
         if target is not None:
             print_success(f"Project '{found.name}' can be deleted, moving {resources} to '{target.name}'.")
         else:
-            print_success(f"Project '{found.name}' can be deleted, with {resources}.")
+            print_success(f"Project '{found.name}' can be deleted, deleting {resources}.")
         return
 
     if not is_confirmed and target is not None:
         confirm_or_abort(f"Delete project '{found.name}' and move its resources to '{target.name}'?")
     elif not is_confirmed:
         # Only the check reports how many resources the delete would delete.
-        resources = _describe_resources(_check_delete_or_abort(client, found, target, conflict_message).resource_count)
+        resources = _describe_resources(_check_delete_or_abort(client, found, target).resource_count)
         confirm_or_abort(f"Delete project '{found.name}' and {resources}?")
 
     try:
-        client.delete_project(found, target, delete_resources=is_deleting_resources)
+        client.delete_project(found, target, delete_resources=target is None)
     except ProjectDeleteConflictError as exc:
-        abort(conflict_message, code=ErrorCode.CONFLICT, details=[c.detail for c in exc.conflicts])
+        abort(_get_conflict_message(target), code=ErrorCode.CONFLICT, details=[c.detail for c in exc.conflicts])
     except DataMasqueApiError as exc:
         abort_api_error(f"Failed to delete project '{found.name}'", exc)
     if target is not None:
