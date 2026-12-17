@@ -213,12 +213,22 @@ dm projects get <name-or-id>                        # Show a project's details
 dm projects create --name <name> --description "<text>"
 dm projects update <name-or-id> --name <new-name>   # Rename; --description changes the description
 dm projects delete <name-or-id> --to <name-or-id>   # Move every resource to the --to project, then delete
-dm projects delete <name-or-id> --to <name-or-id> --check  # Only list what would stop the delete
+dm projects delete <name-or-id> --to <name-or-id> --check  # Only list what would stop the delete, and count the resources
 dm projects delete <name-or-id> --delete-resources  # Delete every resource with the project
+dm projects delete <name-or-id> --delete-resources --check  # Only list what would stop that, and count the resources
 ```
 
 Creating, renaming and deleting projects needs an admin user.
 Renaming makes rulesets and configurations that import one of the project's libraries by the old project name invalid.
+
+`dm projects delete` needs either `--to` or `--delete-resources`.
+`--delete-resources` deletes every resource in the project, as the resource's own delete command does without `--force`.
+The project's runs stay with the deleted project.
+The prompt shows how many resources the command deletes; `--yes` skips the prompt.
+The project and all of its resources are deleted, or nothing is.
+The command exits with the `conflict` code, listing each reason, when a resource cannot be deleted:
+a resource of another project, a remote provider or a setting uses it, a run that uses a connection is in progress,
+or the license does not allow connections to be deleted.
 
 ### Moving resources
 

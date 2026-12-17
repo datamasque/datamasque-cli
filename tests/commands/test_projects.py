@@ -6,6 +6,7 @@ from http import HTTPStatus
 from unittest.mock import MagicMock, patch
 
 import pytest
+from datamasque.client import DataMasqueClient
 from datamasque.client.exceptions import DataMasqueApiError, ProjectDeleteConflictError
 from datamasque.client.models.project import (
     Project,
@@ -52,7 +53,7 @@ def _with_deleted_projects(client: MagicMock, *deleted: Project) -> None:
 
 @pytest.fixture()
 def client() -> Iterator[MagicMock]:
-    client = with_projects(MagicMock(), DEFAULT, FINANCE)
+    client = with_projects(MagicMock(spec=DataMasqueClient), DEFAULT, FINANCE)
     with patch(f"{MODULE}.get_client", return_value=client):
         yield client
 
@@ -307,7 +308,7 @@ def test_delete_declined_at_the_prompt_deletes_nothing(client: MagicMock, runner
             ["--delete-resources"],
             ProjectDeleteCheck(conflicts=[], resource_counts={"rulesets": 2}),
             0,
-            "Project 'Finance' can be deleted, with its 2 resources.\n",
+            "Project 'Finance' can be deleted, deleting its 2 resources.\n",
         ),
         (["--delete-resources"], ProjectDeleteCheck(conflicts=[IN_USE]), ExitCode.CONFLICT, DELETE_CONFLICT_ERROR),
     ],
