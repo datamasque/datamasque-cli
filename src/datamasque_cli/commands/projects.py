@@ -191,7 +191,7 @@ def delete_project(
             print_success(f"Project '{found.name}' can be deleted, deleting {resources}.")
         return
 
-    expected_resource_count = None
+    expected_resource_count: int | None = None
     if not is_confirmed and target is not None:
         confirm_or_abort(f"Delete project '{found.name}' and move its resources to '{target.name}'?")
     elif not is_confirmed:
