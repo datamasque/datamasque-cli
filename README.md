@@ -222,12 +222,16 @@ Creating, renaming and deleting projects needs an admin user.
 Renaming makes rulesets and configurations that import one of the project's libraries by the old project name invalid.
 
 `dm projects delete` needs either `--to` or `--delete-resources`.
-`--delete-resources` deletes every resource in the project, as the resource's own delete command does without `--force`.
+`--delete-resources` archives the project's connections, table references, rulesets, libraries and discovery configs.
+It removes the project's connection filesets, Oracle wallets, Snowflake keys, certificates and seeds with their files,
+which cannot be undone.
 The project's runs stay with the deleted project.
-The prompt shows how many resources the command deletes; `--yes` skips the prompt.
+The prompt shows how many resources the command deletes,
+and the server refuses the delete when the project has a different number by the time you answer.
+`--yes` skips the prompt and deletes every resource that is in the project.
 The project and all of its resources are deleted, or nothing is.
 The command exits with the `conflict` code, listing each reason, when a resource cannot be deleted:
-a resource of another project, a remote provider or a setting uses it, a run that uses a connection is in progress,
+a resource of another project, a remote provider or the AI Engine setting uses it, a run that uses a connection is in progress,
 or the license does not allow connections to be deleted.
 
 ### Moving resources
