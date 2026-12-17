@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import typer
+from datamasque.client.models.license import LicenseInfo
 
 from datamasque_cli.client import get_client, profile_from_env
 from datamasque_cli.config import DEFAULT_PROFILE, Profile, load_config, save_config
 from datamasque_cli.errors import ErrorCode, abort
-from datamasque_cli.output import print_info, print_success, print_table
+from datamasque_cli.output import print_info, print_success, print_table, print_warning
 
 # `login` and `status` handle connection errors locally
 # because they need softer behaviour than `get_client`'s hard abort:
@@ -15,6 +16,24 @@ from datamasque_cli.output import print_info, print_success, print_table
 # and status prints profile info before attempting connection.
 
 app = typer.Typer(help="Authentication and profile management.", no_args_is_help=True)
+
+# The `license_source` of a DataMasque instance that takes its licence from a cloud marketplace.
+CLOUD_LICENCE_SOURCE = "cloud"
+
+
+def _is_masking_blocked_by_activation(license_info: LicenseInfo) -> bool:
+    """
+    Whether DataMasque refuses to mask because the installed licence is not activated.
+
+    DataMasque reports the activation fields of the installed licence file whatever the licence source.
+    It does not check activation when the licence source is the cloud and the product is not a contract product,
+    so an unactivated licence file does not block masking there.
+    """
+    metadata = license_info.switchable_license_metadata
+    is_cloud_source = metadata is not None and metadata.license_source == CLOUD_LICENCE_SOURCE
+    if is_cloud_source and not license_info.is_contract_product:
+        return False
+    return bool(license_info.requires_activation and not license_info.is_activated)
 
 
 @app.command()
@@ -161,3 +180,5 @@ def status() -> None:
     print_info(f"Licence: {license_info.uuid}")
     expiry = license_info.expiry_date.isoformat() if license_info.expiry_date else "unknown"
     print_info(f"Expiry: {expiry}")
+    if _is_masking_blocked_by_activation(license_info):
+        print_warning("Licence is not activated, so DataMasque cannot mask.")
