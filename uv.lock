@@ -162,7 +162,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "datamasque-python", git = "https://github.com/datamasque/datamasque-python?branch=DM-4906-install-licenses-that-require-activiation-as-pending-and-show-the-activation-request" },
+    { name = "datamasque-python", git = "https://github.com/datamasque/datamasque-python?branch=DM-4907-activate-deployments-through-the-portal-and-refuse-activations-past-the-purchased-count" },
     { name = "pydantic", specifier = ">=2.5,<3" },
     { name = "rich", specifier = ">=13.8" },
     { name = "tomli-w", specifier = ">=1.0.0,<2" },
@@ -181,7 +181,7 @@ dev = [
 [[package]]
 name = "datamasque-python"
 version = "1.10.0"
-source = { git = "https://github.com/datamasque/datamasque-python?branch=DM-4906-install-licenses-that-require-activiation-as-pending-and-show-the-activation-request#aa20509ce0e26a02041868ff866fbdd0d52ebd84" }
+source = { git = "https://github.com/datamasque/datamasque-python?branch=DM-4907-activate-deployments-through-the-portal-and-refuse-activations-past-the-purchased-count#1cf1eb7a3cac1b45d0086d432f77e9075e83b71f" }
 dependencies = [
     { name = "pydantic" },
     { name = "requests" },
