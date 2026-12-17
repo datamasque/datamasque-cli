@@ -53,7 +53,7 @@ dev = [
 # TODO: remove once datamasque-python 1.11.0 is released,
 # and raise the `datamasque-python` floor above to 1.11.0.
 [tool.uv.sources]
-datamasque-python = { git = "https://github.com/datamasque/datamasque-python", branch = "DM-4906-install-licenses-that-require-activiation-as-pending-and-show-the-activation-request" }
+datamasque-python = { git = "https://github.com/datamasque/datamasque-python", branch = "DM-4907-activate-deployments-through-the-portal-and-refuse-activations-past-the-purchased-count" }
 
 [tool.ruff]
 line-length = 120

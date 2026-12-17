@@ -112,6 +112,7 @@ def test_upload_licence_says_a_pending_licence_is_not_in_effect(
     # The console wraps the warning, so compare with the line breaks removed.
     assert "Any licence already installed stays in effect" in " ".join(result.stderr.split())
     assert "dm system licence-activation-request" in result.stderr
+    assert "dm system activate-licence" in result.stderr
     assert "dm system abandon-pending-licence" in result.stderr
 
 
@@ -185,6 +186,7 @@ def test_licence_activation_request_prints_only_the_code_on_stdout(
     assert result.exit_code == 0, result.output
     assert result.stdout == "DMACT1.REQ.abc123\n"
     assert f"Environment fingerprint: {expected_fingerprint}" in result.stderr
+    assert "dm system activate-licence" in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -219,6 +221,110 @@ def test_licence_activation_request_aborts_with_the_server_reason(
     assert ("Hint:" in result.stderr) is (expected_hint is not None)
     if expected_hint is not None:
         assert expected_hint in result.stderr
+
+
+ACTIVATED_LICENCE = LicenseInfo(
+    uuid="lic-456",
+    name="Pending Licence",
+    type="foundation",
+    is_expired=False,
+    uploadable=True,
+    requires_activation=True,
+    is_activated=True,
+)
+
+
+@patch(f"{MODULE}.get_client")
+def test_activate_licence_reports_the_installed_licence(mock_get_client: MagicMock, runner: CliRunner) -> None:
+    client = mock_get_client.return_value
+    client.activate_license.return_value = ACTIVATED_LICENCE
+
+    result = runner.invoke(app, ["system", "activate-licence", "DMACT1.RES.abc123"])
+
+    assert result.exit_code == 0, result.output
+    client.activate_license.assert_called_once_with("DMACT1.RES.abc123")
+    assert "Licence 'Pending Licence' activated" in result.stderr
+
+
+@patch(f"{MODULE}.get_client")
+def test_activate_licence_json(mock_get_client: MagicMock, runner: CliRunner) -> None:
+    mock_get_client.return_value.activate_license.return_value = ACTIVATED_LICENCE
+
+    result = runner.invoke(app, ["system", "activate-licence", "DMACT1.RES.abc123", "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {
+        "status": "installed",
+        "uuid": "lic-456",
+        "name": "Pending Licence",
+        "type": "foundation",
+    }
+
+
+@patch(f"{MODULE}.get_client")
+def test_activate_licence_reads_the_code_from_stdin(mock_get_client: MagicMock, runner: CliRunner) -> None:
+    client = mock_get_client.return_value
+    client.activate_license.return_value = ACTIVATED_LICENCE
+
+    result = runner.invoke(app, ["system", "activate-licence", "-"], input="DMACT1.RES.abc123\n")
+
+    assert result.exit_code == 0, result.output
+    client.activate_license.assert_called_once_with("DMACT1.RES.abc123")
+
+
+@pytest.mark.parametrize(("args", "stdin"), [([" "], None), (["-"], "\n")])
+@patch(f"{MODULE}.get_client")
+def test_activate_licence_refuses_an_empty_code(
+    mock_get_client: MagicMock, runner: CliRunner, args: list[str], stdin: str | None
+) -> None:
+    result = runner.invoke(app, ["system", "activate-licence", *args], input=stdin)
+
+    assert result.exit_code == ExitCode.INVALID_INPUT
+    assert "The response code is empty." in result.stderr
+    mock_get_client.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("activation_error_code", "expected_exit_code", "expected_hint"),
+    [
+        (LicenseActivationErrorCode.no_pending_license, ExitCode.NOT_FOUND, "already activated"),
+        (
+            LicenseActivationErrorCode.invalid_pending_license,
+            ExitCode.INVALID_INPUT,
+            "dm system abandon-pending-licence",
+        ),
+        (
+            LicenseActivationErrorCode.wrong_deployment,
+            ExitCode.INVALID_INPUT,
+            "dm system licence-activation-request",
+        ),
+        (LicenseActivationErrorCode.bad_signature, ExitCode.INVALID_INPUT, "without changes"),
+        (LicenseActivationErrorCode.malformed_code, ExitCode.INVALID_INPUT, "Copy the whole response code"),
+        (LicenseActivationErrorCode.wrong_code_kind, ExitCode.INVALID_INPUT, "not the request code"),
+        (LicenseActivationErrorCode.newer_activation_format, ExitCode.ERROR, "Upgrade DataMasque"),
+        (LicenseActivationErrorCode.usage_data_corrupted, ExitCode.ERROR, "support@datamasque.com"),
+        (LicenseActivationErrorCode.environment_unreadable, ExitCode.ERROR, None),
+    ],
+)
+@patch(f"{MODULE}.get_client")
+def test_activate_licence_aborts_with_the_server_reason(
+    mock_get_client: MagicMock,
+    runner: CliRunner,
+    activation_error_code: LicenseActivationErrorCode,
+    expected_exit_code: ExitCode,
+    expected_hint: str | None,
+) -> None:
+    mock_get_client.return_value.activate_license.side_effect = LicenseActivationError(
+        "The server said why.", code=activation_error_code, response=MagicMock(status_code=400)
+    )
+
+    result = runner.invoke(app, ["system", "activate-licence", "DMACT1.RES.abc123"])
+
+    assert result.exit_code == expected_exit_code
+    assert "The server said why." in result.stderr
+    assert ("Hint:" in result.stderr) is (expected_hint is not None)
+    if expected_hint is not None:
+        assert expected_hint in " ".join(result.stderr.split())
 
 
 @patch(f"{MODULE}.get_client")
