@@ -112,6 +112,7 @@ def test_upload_licence_says_a_pending_licence_is_not_in_effect(
         "Warning: Licence 'Pending Licence' is uploaded but pending activation. "
         "Any licence already installed stays in effect. "
         "Run `dm system licence-activation-request` for the code to paste into the DataMasque Portal. "
+        "Run `dm system activate-licence` with the response code that the Portal gives you. "
         "Run `dm system abandon-pending-licence` to remove the pending licence."
     )
 
@@ -189,7 +190,8 @@ def test_licence_activation_request_prints_only_the_code_on_stdout(
     assert result.stdout == "DMACT1.REQ.abc123\n"
     assert unwrap(result.stderr) == (
         f"Environment fingerprint: {expected_fingerprint} "
-        "Paste the code into the activation page of the DataMasque Portal."
+        "Paste the code into the activation page of the DataMasque Portal. "
+        "Then pass the response code it gives you to `dm system activate-licence`."
     )
 
 
@@ -245,6 +247,179 @@ def test_licence_activation_request_aborts_with_the_server_reason(
     )
 
     result = runner.invoke(app, ["system", "licence-activation-request"])
+
+    assert result.exit_code == expected_exit_code
+    assert json.loads(result.stderr) == {"error": expected_error}
+
+
+ACTIVATED_LICENCE = LicenseInfo(
+    uuid="lic-456",
+    name="Pending Licence",
+    type="foundation",
+    is_expired=False,
+    uploadable=True,
+    requires_activation=True,
+    is_activated=True,
+)
+
+
+@patch(f"{MODULE}.get_client")
+def test_activate_licence_reports_the_installed_licence(mock_get_client: MagicMock, runner: CliRunner) -> None:
+    client = mock_get_client.return_value
+    client.activate_license.return_value = ACTIVATED_LICENCE
+
+    result = runner.invoke(app, ["system", "activate-licence", "DMACT1.RES.abc123"])
+
+    assert result.exit_code == 0, result.output
+    client.activate_license.assert_called_once_with("DMACT1.RES.abc123")
+    assert result.stdout == ""
+    assert unwrap(result.stderr) == "Licence 'Pending Licence' activated and installed."
+
+
+@patch(f"{MODULE}.get_client")
+def test_activate_licence_json(mock_get_client: MagicMock, runner: CliRunner) -> None:
+    mock_get_client.return_value.activate_license.return_value = ACTIVATED_LICENCE
+
+    result = runner.invoke(app, ["system", "activate-licence", "DMACT1.RES.abc123", "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {
+        "status": "installed",
+        "uuid": "lic-456",
+        "name": "Pending Licence",
+        "type": "foundation",
+    }
+
+
+@patch(f"{MODULE}.get_client")
+def test_activate_licence_reads_the_code_from_stdin(mock_get_client: MagicMock, runner: CliRunner) -> None:
+    client = mock_get_client.return_value
+    client.activate_license.return_value = ACTIVATED_LICENCE
+
+    result = runner.invoke(app, ["system", "activate-licence", "-"], input="DMACT1.RES.abc123\n")
+
+    assert result.exit_code == 0, result.output
+    client.activate_license.assert_called_once_with("DMACT1.RES.abc123")
+
+
+@pytest.mark.parametrize(("args", "stdin"), [([" "], None), (["-"], "\n")])
+@patch(f"{MODULE}.get_client")
+def test_activate_licence_refuses_an_empty_code(
+    mock_get_client: MagicMock, runner: CliRunner, args: list[str], stdin: str | None
+) -> None:
+    result = runner.invoke(app, ["system", "activate-licence", *args], input=stdin)
+
+    assert result.exit_code == ExitCode.INVALID_INPUT
+    assert unwrap(result.stderr) == "Error: The response code is empty."
+    mock_get_client.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("activation_error_code", "expected_exit_code", "expected_error"),
+    [
+        (
+            LicenseActivationErrorCode.no_pending_license,
+            ExitCode.NOT_FOUND,
+            {
+                "code": "not_found",
+                "message": "The server said why.",
+                "hint": (
+                    "Run `dm system licence` to check whether the licence is already activated. "
+                    "Otherwise upload a licence that requires activation with `dm system upload-licence`."
+                ),
+            },
+        ),
+        (
+            LicenseActivationErrorCode.invalid_pending_license,
+            ExitCode.INVALID_INPUT,
+            {
+                "code": "invalid_input",
+                "message": "The server said why.",
+                "hint": "Run `dm system abandon-pending-licence`, then upload a valid licence.",
+            },
+        ),
+        (
+            LicenseActivationErrorCode.malformed_code,
+            ExitCode.INVALID_INPUT,
+            {
+                "code": "invalid_input",
+                "message": "The server said why.",
+                "hint": "Copy the whole response code from the DataMasque Portal again.",
+            },
+        ),
+        (
+            LicenseActivationErrorCode.wrong_code_kind,
+            ExitCode.INVALID_INPUT,
+            {
+                "code": "invalid_input",
+                "message": "The server said why.",
+                "hint": "Pass the response code that the DataMasque Portal gives you, not the request code.",
+            },
+        ),
+        (
+            LicenseActivationErrorCode.wrong_deployment,
+            ExitCode.INVALID_INPUT,
+            {
+                "code": "invalid_input",
+                "message": "The server said why.",
+                "hint": (
+                    "Run `dm system licence-activation-request` for a new request code, "
+                    "activate it in the DataMasque Portal, then try again with the new response code."
+                ),
+            },
+        ),
+        (
+            LicenseActivationErrorCode.bad_signature,
+            ExitCode.INVALID_INPUT,
+            {
+                "code": "invalid_input",
+                "message": "The server said why.",
+                "hint": "Copy the whole response code from the DataMasque Portal again, without changes.",
+            },
+        ),
+        (
+            LicenseActivationErrorCode.newer_activation_format,
+            ExitCode.ERROR,
+            {
+                "code": "error",
+                "message": "The server said why.",
+                "hint": "Upgrade DataMasque, then try again.",
+            },
+        ),
+        (
+            LicenseActivationErrorCode.usage_data_corrupted,
+            ExitCode.ERROR,
+            {
+                "code": "error",
+                "message": "The server said why.",
+                "hint": "Contact support@datamasque.com.",
+            },
+        ),
+        (
+            LicenseActivationErrorCode.environment_unreadable,
+            ExitCode.ERROR,
+            {
+                "code": "error",
+                "message": "The server said why.",
+            },
+        ),
+    ],
+)
+@patch(f"{MODULE}.get_client")
+def test_activate_licence_aborts_with_the_server_reason(
+    mock_get_client: MagicMock,
+    runner: CliRunner,
+    monkeypatch: pytest.MonkeyPatch,
+    activation_error_code: LicenseActivationErrorCode,
+    expected_exit_code: ExitCode,
+    expected_error: dict[str, str],
+) -> None:
+    monkeypatch.setenv("DM_OUTPUT", "json")
+    mock_get_client.return_value.activate_license.side_effect = LicenseActivationError(
+        "The server said why.", code=activation_error_code, response=MagicMock(status_code=400)
+    )
+
+    result = runner.invoke(app, ["system", "activate-licence", "DMACT1.RES.abc123"])
 
     assert result.exit_code == expected_exit_code
     assert json.loads(result.stderr) == {"error": expected_error}

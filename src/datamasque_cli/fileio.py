@@ -7,6 +7,7 @@ content ends the command with a coded error naming the file, not a traceback.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from datamasque.client.models.table_reference import TableReference
@@ -17,6 +18,9 @@ from datamasque_cli.errors import ErrorCode, abort
 # Mirrors the server's limit: at or above this, validation is queued and returns no verdict.
 MAX_SYNC_VALIDATION_KIB = 60
 _BYTES_PER_KIB = 1024
+
+# Passed in place of a path or a value to read it from stdin.
+STDIN_MARKER = "-"
 
 
 def abort_if_too_large_for_sync_validation(
@@ -47,6 +51,17 @@ def read_text_or_abort(file: Path) -> str:
     if not content.strip():
         abort(f"{file} is empty.", code=ErrorCode.INVALID_INPUT)
     return content
+
+
+def read_value_or_stdin(value: str, *, subject: str) -> str:
+    """Return `value` without surrounding whitespace, read from stdin when it is `STDIN_MARKER`.
+
+    Aborts when the result is empty, naming it as `subject`.
+    """
+    text = (sys.stdin.read() if value == STDIN_MARKER else value).strip()
+    if not text:
+        abort(f"{subject} is empty.", code=ErrorCode.INVALID_INPUT)
+    return text
 
 
 def read_json_object_or_abort(file: Path) -> dict[str, JsonValue]:

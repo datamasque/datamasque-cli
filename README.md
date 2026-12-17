@@ -342,6 +342,7 @@ dm system health                                # Instance health check
 dm system licence                               # Licence information
 dm system upload-licence ./licence.lic          # Upload a licence file
 dm system licence-activation-request            # Show the activation request code for the pending licence
+dm system activate-licence <RESPONSE-CODE>      # Activate the pending licence with the Portal's response code
 dm system abandon-pending-licence               # Remove the pending licence
 dm system logs -o logs.tar.gz                   # Download application logs
 dm system admin-install --email admin@co.com    # Initial admin setup
@@ -356,20 +357,50 @@ A licence that requires activation does not replace a licence that is already in
 DataMasque keeps it pending, and any licence already installed stays in effect.
 With no licence installed, DataMasque cannot mask until the pending licence is activated.
 
+A licence is bought for a number of deployments.
+Each environment fingerprint that activates the licence uses one deployment.
+The environment fingerprint is the identity of the platform DataMasque runs on,
+such as `ec2:i-0123456789abcdef0`.
+
 1. Upload the licence with `dm system upload-licence`, which reports it as pending.
 2. Run `dm system licence-activation-request` to get the activation request code.
    It also shows the environment fingerprint, for information only.
-   This is the identity of the platform DataMasque runs on, such as `ec2:i-0123456789abcdef0`,
-   and the activation is tied to it.
-   A platform with no identity, such as a VM outside a cloud platform,
+   The activation is for that environment fingerprint.
+   A platform with no environment fingerprint, such as a VM outside a cloud platform,
    shows `none on this platform`. This is not an error.
    The code changes when the pending licence is abandoned or replaced,
    DataMasque moves to another platform, or DataMasque restarts.
    Run the command again after any of these.
 3. Paste the code into the activation page of the
    [DataMasque Portal](https://portal.datamasque.com), which gives you a response code.
+4. Run `dm system activate-licence <RESPONSE-CODE>`.
+   DataMasque installs the pending licence in place of any licence already installed.
+   Pass `-` in place of the code to read it from stdin:
 
-`dm` cannot submit the response code.
+   ```console
+   dm system activate-licence - < response-code.txt
+   ```
+
+   If DataMasque refuses the code, the error says why,
+   and a hint says what to do next when there is something you can do.
+   A response code issued for another environment fingerprint, or for an earlier request code,
+   needs a new request code.
+
+Activating DataMasque again on the same environment fingerprint,
+for example with a new request code after a restart, uses no further deployment.
+
+When every deployment is in use, the Portal refuses to activate another.
+Contact DataMasque support at support@datamasque.com to release a deployment that you no longer use.
+
+An activated DataMasque that moves to a platform with another environment fingerprint,
+such as a volume snapshot started on a new EC2 instance, refuses to mask.
+To activate it on the new platform:
+
+1. Upload the same licence file again with `dm system upload-licence`, which makes it pending again.
+2. Follow steps 2 to 4 above with the new request code.
+   The new environment fingerprint uses another deployment.
+3. Contact DataMasque support to release the deployment of the old environment fingerprint.
+   Do this first when every deployment is in use, because the Portal then refuses the new one.
 
 To discard the pending licence and keep the installed licence,
 run `dm system abandon-pending-licence`, with `--yes` to skip the confirmation.
@@ -379,6 +410,13 @@ of `installed` or `pending`, so a script can tell whether the licence is in effe
 
 ```console
 dm system upload-licence ./licence.lic --json | jq -r .status   # installed | pending
+```
+
+`dm system activate-licence --json` gives the activated licence in the same form,
+with a `status` of `installed`:
+
+```console
+dm system activate-licence - --json < response-code.txt | jq -r .status   # installed
 ```
 
 `dm system licence` shows `requires_activation` and `is_activated`.
