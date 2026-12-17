@@ -214,6 +214,7 @@ dm projects create --name <name> --description "<text>"
 dm projects update <name-or-id> --name <new-name>   # Rename; --description changes the description
 dm projects delete <name-or-id> --to <name-or-id>   # Move every resource to the --to project, then delete
 dm projects delete <name-or-id> --to <name-or-id> --check  # Only list what would stop the delete
+dm projects delete <name-or-id> --delete-resources  # Delete every resource with the project
 ```
 
 Creating, renaming and deleting projects needs an admin user.
