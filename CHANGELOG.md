@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+- `dm` needs DataMasque v3.26.23.0 or later. On an earlier version,
+  `dm discover schema-results` fails.
+- `dm` needs datamasque-python 1.11.0 or later.
+
+### Added
+- `dm system licence-activation-request` — show the activation request code
+  for the licence that is pending activation, to paste into the DataMasque
+  Portal.
+- `dm system abandon-pending-licence` — remove the pending licence.
+- `dm system upload-licence --json` gives the uploaded licence and whether it
+  is `installed` or `pending`.
+- `dm system licence` shows `requires_activation` and `is_activated`. Both are
+  `null` on a DataMasque version without licence activation.
+
+### Changed
+- `dm system upload-licence` says when DataMasque keeps the licence pending
+  activation and any licence already installed stays in effect.
+- `dm auth status` warns when the licence is not activated and DataMasque
+  cannot mask.
+
 ## v1.7.0
 
 `dm` works with DataMasque projects.

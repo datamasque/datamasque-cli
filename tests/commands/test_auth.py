@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+from datamasque.client.models.license import LicenseInfo, SwitchableLicenseMetadata
 from typer.testing import CliRunner
 
 from datamasque_cli.config import Config, Profile
@@ -129,3 +131,50 @@ def test_use_profile_switches_active(mock_load: MagicMock, mock_save: MagicMock,
 def test_use_profile_nonexistent_aborts(_mock_load: MagicMock, _mock_save: MagicMock, runner: CliRunner) -> None:
     result = runner.invoke(app, ["auth", "use", "nonexistent"])
     assert result.exit_code == ExitCode.NOT_FOUND
+
+
+@pytest.mark.parametrize(
+    ("requires_activation", "is_activated", "license_source", "is_contract_product", "is_warning_expected"),
+    [
+        (True, False, "file", False, True),
+        (True, True, "file", False, False),
+        (False, False, "file", False, False),
+        # A DataMasque version without licence activation.
+        (None, None, None, None, False),
+        # DataMasque does not check activation for a cloud licence source, unless it is a contract product.
+        (True, False, "cloud", False, False),
+        (True, False, "cloud", None, False),
+        (True, False, "cloud", True, True),
+    ],
+)
+@patch(f"{MODULE}.get_client")
+@patch(f"{MODULE}.load_config", return_value=make_config())
+def test_status_warns_when_the_licence_is_not_activated(
+    _mock_load: MagicMock,
+    mock_get_client: MagicMock,
+    runner: CliRunner,
+    monkeypatch: pytest.MonkeyPatch,
+    requires_activation: bool | None,
+    is_activated: bool | None,
+    license_source: str | None,
+    is_contract_product: bool | None,
+    is_warning_expected: bool,
+) -> None:
+    for name in ("DATAMASQUE_URL", "DATAMASQUE_USERNAME", "DATAMASQUE_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    mock_get_client.return_value.get_current_license_info.return_value = LicenseInfo(
+        uuid="lic-123",
+        name="Test Licence",
+        type="standard",
+        is_expired=False,
+        uploadable=True,
+        requires_activation=requires_activation,
+        is_activated=is_activated,
+        is_contract_product=is_contract_product,
+        switchable_license_metadata=SwitchableLicenseMetadata(license_source=license_source),
+    )
+
+    result = runner.invoke(app, ["auth", "status"])
+
+    assert result.exit_code == 0, result.output
+    assert ("not activated" in result.stderr) is is_warning_expected
