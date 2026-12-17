@@ -323,6 +323,12 @@ def test_delete_declined_at_the_prompt_deletes_nothing(client: MagicMock, runner
             0,
             "Project 'Finance' can be deleted, moving its 2 resources to 'Default'.\n",
         ),
+        (
+            ["--to", "default"],
+            ProjectDeleteCheck(conflicts=[]),
+            0,
+            "Project 'Finance' can be deleted, moving all of its resources to 'Default'.\n",
+        ),
         (["--to", "default"], ProjectDeleteCheck(conflicts=[NAME_CLASH]), ExitCode.CONFLICT, CONFLICT_ERROR),
         (
             ["--delete-resources"],
@@ -332,7 +338,7 @@ def test_delete_declined_at_the_prompt_deletes_nothing(client: MagicMock, runner
         ),
         (["--delete-resources"], ProjectDeleteCheck(conflicts=[IN_USE]), ExitCode.CONFLICT, DELETE_CONFLICT_ERROR),
     ],
-    ids=["move", "move-conflict", "delete-resources", "delete-resources-conflict"],
+    ids=["move", "move-no-counts", "move-conflict", "delete-resources", "delete-resources-conflict"],
 )
 def test_delete_check_reports_the_conflicts_without_deleting(
     client: MagicMock,
