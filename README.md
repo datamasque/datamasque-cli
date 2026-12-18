@@ -227,7 +227,7 @@ Connection filesets, Oracle wallets, Snowflake keys, certificates and seeds are 
 which cannot be undone.
 The project's runs stay with the deleted project, and nothing is pushed to or removed from Git.
 The prompt shows how many resources the command deletes,
-and the server refuses the delete when the project has a different number by the time you answer.
+and the server refuses the delete when a resource has been added to or deleted from the project by the time you answer.
 The command then exits with the `conflict` code; run it again to see and confirm the new number.
 `--yes` skips the prompt and deletes every resource that is in the project.
 The project and all of its resources are deleted, or nothing is.

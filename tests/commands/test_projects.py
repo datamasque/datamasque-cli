@@ -193,9 +193,7 @@ def test_delete_moves_the_resources_to_the_destination(client: MagicMock, runner
 
     assert result.exit_code == 0
     assert result.stderr == "Project 'Finance' deleted; its resources moved to 'Default'.\n"
-    client.delete_project.assert_called_once_with(
-        FINANCE, DEFAULT, delete_resources=False, expected_resource_count=None
-    )
+    client.delete_project.assert_called_once_with(FINANCE, DEFAULT, delete_resources=False, resources_token=None)
     client.get_project_delete_check.assert_not_called()
     client.list_projects.assert_called_once_with()
 
@@ -205,7 +203,7 @@ def test_delete_with_delete_resources_deletes_the_resources(client: MagicMock, r
 
     assert result.exit_code == 0
     assert result.stderr == "Project 'Finance' and its resources deleted.\n"
-    client.delete_project.assert_called_once_with(FINANCE, None, delete_resources=True, expected_resource_count=None)
+    client.delete_project.assert_called_once_with(FINANCE, None, delete_resources=True, resources_token=None)
     client.get_project_delete_check.assert_not_called()
 
 
@@ -225,31 +223,31 @@ def test_delete_needs_exactly_one_of_to_and_delete_resources(
 
 
 @pytest.mark.parametrize(
-    ("resource_counts", "prompt", "expected_resource_count"),
+    ("resource_counts", "prompt", "resources_token"),
     [
-        ({"connections": 2, "seeds": 3}, "Delete project 'Finance' and its 5 resources?", 5),
-        ({"connections": 1, "seeds": 0}, "Delete project 'Finance' and its 1 resource?", 1),
+        ({"connections": 2, "seeds": 3}, "Delete project 'Finance' and its 5 resources?", "3b1f0c9d"),
+        ({"connections": 1, "seeds": 0}, "Delete project 'Finance' and its 1 resource?", "7a2e4f6b"),
         (None, "Delete project 'Finance' and all of its resources?", None),
     ],
     ids=["several", "one", "no-counts"],
 )
-def test_delete_with_delete_resources_confirms_with_the_number_of_resources_and_deletes_only_that_number(
+def test_delete_with_delete_resources_confirms_with_the_number_of_resources_and_deletes_only_those_resources(
     client: MagicMock,
     runner: CliRunner,
     resource_counts: dict[str, int] | None,
     prompt: str,
-    expected_resource_count: int | None,
+    resources_token: str | None,
 ) -> None:
-    client.get_project_delete_check.return_value = ProjectDeleteCheck(conflicts=[], resource_counts=resource_counts)
+    client.get_project_delete_check.return_value = ProjectDeleteCheck(
+        conflicts=[], resource_counts=resource_counts, resources_token=resources_token
+    )
 
     result = runner.invoke(app, ["projects", "delete", "finance", "--delete-resources"], input="y\n")
 
     assert result.exit_code == 0
     assert prompt in result.output
     client.get_project_delete_check.assert_called_once_with(FINANCE, None, delete_resources=True)
-    client.delete_project.assert_called_once_with(
-        FINANCE, None, delete_resources=True, expected_resource_count=expected_resource_count
-    )
+    client.delete_project.assert_called_once_with(FINANCE, None, delete_resources=True, resources_token=resources_token)
 
 
 def test_delete_with_delete_resources_declined_at_the_prompt_deletes_nothing(
