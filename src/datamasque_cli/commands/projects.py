@@ -191,22 +191,21 @@ def delete_project(
             print_success(f"Project '{found.name}' can be deleted, deleting {resources}.")
         return
 
-    expected_resource_count: int | None = None
+    resources_token: str | None = None
     if not is_confirmed and target is not None:
         confirm_or_abort(f"Delete project '{found.name}' and move its resources to '{target.name}'?")
     elif not is_confirmed:
         # Only the check reports how many resources the delete would delete.
-        # The server refuses the delete when the project no longer has the number that the prompt showed.
-        expected_resource_count = _check_delete_or_abort(client, found, target).resource_count
-        confirm_or_abort(f"Delete project '{found.name}' and {_describe_resources(expected_resource_count)}?")
+        # The server refuses the delete when the project's resources are no longer those that the prompt counted.
+        check = _check_delete_or_abort(client, found, target)
+        resources_token = check.resources_token
+        confirm_or_abort(f"Delete project '{found.name}' and {_describe_resources(check.resource_count)}?")
 
     try:
-        client.delete_project(
-            found, target, delete_resources=target is None, expected_resource_count=expected_resource_count
-        )
+        client.delete_project(found, target, delete_resources=target is None, resources_token=resources_token)
     except ProjectDeleteConflictError as exc:
         if not exc.conflicts:
-            # No single resource is the cause, such as when the number of resources changed after the prompt.
+            # No single resource is the cause, such as when the project's resources changed after the prompt.
             abort_api_error(f"Failed to delete project '{found.name}'", exc)
         abort(_get_conflict_message(target), code=ErrorCode.CONFLICT, details=[c.detail for c in exc.conflicts])
     except DataMasqueApiError as exc:
