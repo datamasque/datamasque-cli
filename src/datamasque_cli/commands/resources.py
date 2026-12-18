@@ -11,16 +11,12 @@ from datamasque.client.models.resource_type import ResourceTypeName
 
 from datamasque_cli.client import get_client
 from datamasque_cli.errors import ErrorCode, abort, abort_api_error, confirm_or_abort
-from datamasque_cli.output import print_success, render_output
+from datamasque_cli.output import describe_resource_count, print_success, render_output
 from datamasque_cli.projects import PROJECT_OPTION_HELP, get_named_project, project_label
 
 app = typer.Typer(help="Work with resources of every type.", no_args_is_help=True)
 
 MOVE_CHECK_CONFLICT_MESSAGE = "No resources would move"
-
-
-def _describe_resource_count(count: int) -> str:
-    return f"{count} resource" if count == 1 else f"{count} resources"
 
 
 def _get_conflict_details(conflicts: list[ResourceMoveConflict]) -> list[str]:
@@ -131,11 +127,11 @@ def move_resources(
             abort_api_error("Failed to check the move", exc)
         if conflicts:
             abort(MOVE_CHECK_CONFLICT_MESSAGE, code=ErrorCode.CONFLICT, details=_get_conflict_details(conflicts))
-        print_success(f"All {_describe_resource_count(len(rows))} can move to '{target.name}'.")
+        print_success(f"All {describe_resource_count(len(rows))} can move to '{target.name}'.")
         return
 
     if not is_confirmed:
-        confirm_or_abort(f"Move {_describe_resource_count(len(rows))} to '{target.name}'?")
+        confirm_or_abort(f"Move {describe_resource_count(len(rows))} to '{target.name}'?")
 
     try:
         result = client.move_resources(resources_to_move, target)
@@ -148,4 +144,4 @@ def move_resources(
     except DataMasqueApiError as exc:
         abort_api_error(f"Failed to move resources to '{target.name}'", exc)
 
-    print_success(f"Moved {_describe_resource_count(result.moved)} to '{target.name}'.")
+    print_success(f"Moved {describe_resource_count(result.moved)} to '{target.name}'.")

@@ -69,7 +69,14 @@ Pass repeated `--options key=value` for server-side knobs
   `ambiguous` when there are several. A get or delete fails with `ambiguous` when the name
   exists in two projects; pass `--project` to pick one.
   `dm projects` creates, renames and deletes projects (delete needs `--to`, the
-  project that takes its resources). `dm resources move --to <project>` moves
+  project that takes its resources, or `--delete-resources`, which deletes
+  them with the project). Before `--delete-resources`, run the same command
+  with `--check`: it reports how many resources the delete removes, or exits
+  `conflict` and lists what stops the delete. The delete asks for confirmation;
+  pass `--yes` only after the user agrees to lose the resources. With `--yes`
+  it deletes every resource in the project when it runs, including one
+  created after the `--check`.
+  `dm resources move --to <project>` moves
   resources selected by `--project`, `--type`, `--search` or exact names; it
   moves nothing and exits `conflict` when any of them clashes with the
   destination. Add `--check` to only preview.
