@@ -182,6 +182,11 @@ DELETE_CONFLICT_ERROR = (
 )
 
 
+RESOURCES_CHANGED = (
+    "The project's resources have changed since they were checked. Check the project again before you delete it."
+)
+
+
 def _conflict_error(*conflicts: ProjectDeleteConflict, detail: str = "conflict") -> ProjectDeleteConflictError:
     response = make_api_response({"detail": detail}, is_ok=False)
     response.status_code = HTTPStatus.CONFLICT
@@ -261,6 +266,21 @@ def test_delete_with_delete_resources_declined_at_the_prompt_deletes_nothing(
     client.delete_project.assert_not_called()
 
 
+def test_delete_with_delete_resources_shows_why_the_check_failed_instead_of_confirming(
+    client: MagicMock, runner: CliRunner
+) -> None:
+    with_projects(client, FINANCE)
+    client.get_project_delete_check.side_effect = _api_error(
+        HTTPStatus.BAD_REQUEST, "The only project cannot be deleted."
+    )
+
+    result = runner.invoke(app, ["projects", "delete", "finance", "--delete-resources"])
+
+    assert result.exit_code == ExitCode.INVALID_INPUT
+    assert result.stderr == "Error: Failed to check project 'Finance': The only project cannot be deleted.\n"
+    client.delete_project.assert_not_called()
+
+
 def test_delete_with_delete_resources_lists_a_conflict_instead_of_confirming(
     client: MagicMock, runner: CliRunner
 ) -> None:
@@ -295,13 +315,16 @@ def test_delete_refused_by_a_conflict_lists_it(
 def test_delete_refused_without_conflicts_shows_the_reason_the_server_gave(
     client: MagicMock, runner: CliRunner
 ) -> None:
-    client.get_project_delete_check.return_value = ProjectDeleteCheck(conflicts=[], resource_counts={"seeds": 3})
-    client.delete_project.side_effect = _conflict_error(detail='Project "Finance" now has 4 resources, not 3.')
+    client.get_project_delete_check.return_value = ProjectDeleteCheck(
+        conflicts=[], resource_counts={"seeds": 3}, resources_token="3b1f0c9d"
+    )
+    client.delete_project.side_effect = _conflict_error(detail=RESOURCES_CHANGED)
 
     result = runner.invoke(app, ["projects", "delete", "finance", "--delete-resources"], input="y\n")
 
     assert result.exit_code == ExitCode.CONFLICT
-    assert result.stderr.endswith('Error: Project "Finance" now has 4 resources, not 3.\n')
+    # The console wraps a message of this length.
+    assert " ".join(result.stderr.split()).endswith(f"Error: {RESOURCES_CHANGED}")
 
 
 def test_delete_declined_at_the_prompt_deletes_nothing(client: MagicMock, runner: CliRunner) -> None:
