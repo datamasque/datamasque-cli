@@ -11,6 +11,8 @@
 - `dm system licence-activation-request` — show the activation request code
   for the licence that is pending activation, to paste into the DataMasque
   Portal.
+- `dm system activate-licence` — activate the pending licence with the
+  response code from the DataMasque Portal.
 - `dm system abandon-pending-licence` — remove the pending licence.
 - `dm system upload-licence --json` gives the uploaded licence and whether it
   is `installed` or `pending`.

@@ -8,11 +8,12 @@ from pathlib import Path
 
 import typer
 from datamasque.client.exceptions import DataMasqueApiError, LicenseActivationError, LicenseActivationErrorCode
-from datamasque.client.models.license import PendingLicense
+from datamasque.client.models.license import LicenseInfo, PendingLicense
 
 from datamasque_cli.client import get_client, get_unauthenticated_client
 from datamasque_cli.commands.rulesets import export_bundle, import_bundle
 from datamasque_cli.errors import ErrorCode, abort, abort_api_error, confirm_or_abort
+from datamasque_cli.fileio import STDIN_MARKER, read_value_or_stdin
 from datamasque_cli.output import (
     print_info,
     print_json,
@@ -25,23 +26,27 @@ from datamasque_cli.output import (
 app = typer.Typer(help="System administration commands.", no_args_is_help=True)
 
 
-class LicenceUploadStatus(StrEnum):
-    """What DataMasque did with an uploaded licence, as `dm system upload-licence --json` reports it."""
+class LicenceStatus(StrEnum):
+    """Whether a licence is in effect, as `upload-licence --json` and `activate-licence --json` report it."""
 
     INSTALLED = "installed"
     PENDING = "pending"
 
 
 # Each name is shared by its command and the hints that point at it.
+LICENCE_NAME = "licence"
 UPLOAD_LICENCE_NAME = "upload-licence"
 ACTIVATION_REQUEST_NAME = "licence-activation-request"
+ACTIVATE_LICENCE_NAME = "activate-licence"
 ABANDON_PENDING_NAME = "abandon-pending-licence"
+LICENCE_COMMAND = f"dm system {LICENCE_NAME}"
 UPLOAD_LICENCE_COMMAND = f"dm system {UPLOAD_LICENCE_NAME}"
 ACTIVATION_REQUEST_COMMAND = f"dm system {ACTIVATION_REQUEST_NAME}"
+ACTIVATE_LICENCE_COMMAND = f"dm system {ACTIVATE_LICENCE_NAME}"
 ABANDON_PENDING_COMMAND = f"dm system {ABANDON_PENDING_NAME}"
 
 # The `ErrorCode` and hint for each reason the server cannot create an activation request code.
-# A reason that is absent aborts with `ErrorCode.ERROR` and no hint.
+# A reason that is absent aborts with `ErrorCode.ERROR` and no hint, because the server's message says why.
 ACTIVATION_ERROR_HANDLING: dict[LicenseActivationErrorCode, tuple[ErrorCode, str]] = {
     LicenseActivationErrorCode.no_pending_license: (
         ErrorCode.NOT_FOUND,
@@ -56,6 +61,47 @@ ACTIVATION_ERROR_HANDLING: dict[LicenseActivationErrorCode, tuple[ErrorCode, str
         "Point the profile at a DataMasque hostname of at most 253 characters.",
     ),
 }
+
+# The same for an activation response code: the reasons above, and those that only a response code has.
+ACTIVATE_LICENCE_ERROR_HANDLING: dict[LicenseActivationErrorCode, tuple[ErrorCode, str]] = {
+    **ACTIVATION_ERROR_HANDLING,
+    # Here, no pending licence can also mean that an earlier call has already activated it.
+    LicenseActivationErrorCode.no_pending_license: (
+        ErrorCode.NOT_FOUND,
+        f"Run `{LICENCE_COMMAND}` to check whether the licence is already activated. "
+        f"Otherwise upload a licence that requires activation with `{UPLOAD_LICENCE_COMMAND}`.",
+    ),
+    LicenseActivationErrorCode.malformed_code: (
+        ErrorCode.INVALID_INPUT,
+        "Copy the whole response code from the DataMasque Portal again.",
+    ),
+    LicenseActivationErrorCode.wrong_code_kind: (
+        ErrorCode.INVALID_INPUT,
+        "Pass the response code that the DataMasque Portal gives you, not the request code.",
+    ),
+    LicenseActivationErrorCode.wrong_deployment: (
+        ErrorCode.INVALID_INPUT,
+        f"Run `{ACTIVATION_REQUEST_COMMAND}` for a new request code, activate it in the DataMasque Portal, "
+        "then try again with the new response code.",
+    ),
+    LicenseActivationErrorCode.bad_signature: (
+        ErrorCode.INVALID_INPUT,
+        "Copy the whole response code from the DataMasque Portal again, without changes.",
+    ),
+    LicenseActivationErrorCode.newer_activation_format: (
+        ErrorCode.ERROR,
+        "Upgrade DataMasque, then try again.",
+    ),
+    LicenseActivationErrorCode.usage_data_corrupted: (
+        ErrorCode.ERROR,
+        "Contact support@datamasque.com.",
+    ),
+}
+
+
+def _licence_status_json(licence: LicenseInfo | PendingLicense, status: LicenceStatus) -> dict[str, str]:
+    """The `--json` output of the commands that install a licence or leave it pending."""
+    return {"status": status, "uuid": licence.uuid, "name": licence.name, "type": licence.type}
 
 
 @app.command()
@@ -79,7 +125,7 @@ def health(
         print_success("Instance is healthy.")
 
 
-@app.command("licence")
+@app.command(LICENCE_NAME)
 def licence(
     profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
     is_json: bool = typer.Option(False, "--json", help="Output as JSON"),
@@ -163,14 +209,8 @@ def upload_licence(
     is_pending = isinstance(uploaded_licence, PendingLicense)
 
     if should_emit_json(is_json):
-        print_json(
-            {
-                "status": LicenceUploadStatus.PENDING if is_pending else LicenceUploadStatus.INSTALLED,
-                "uuid": uploaded_licence.uuid,
-                "name": uploaded_licence.name,
-                "type": uploaded_licence.type,
-            }
-        )
+        status = LicenceStatus.PENDING if is_pending else LicenceStatus.INSTALLED
+        print_json(_licence_status_json(uploaded_licence, status))
         return
 
     if not is_pending:
@@ -182,6 +222,7 @@ def upload_licence(
         "Any licence already installed stays in effect."
     )
     print_info(f"Run `{ACTIVATION_REQUEST_COMMAND}` for the code to paste into the DataMasque Portal.")
+    print_info(f"Run `{ACTIVATE_LICENCE_COMMAND}` with the response code that the Portal gives you.")
     print_info(f"Run `{ABANDON_PENDING_COMMAND}` to remove the pending licence.")
 
 
@@ -199,7 +240,7 @@ def licence_activation_request(
     or DataMasque restarts.
 
     The environment fingerprint is the identity of the platform DataMasque runs on,
-    such as an EC2 instance, and the activation is tied to it.
+    such as an EC2 instance, and the activation is for that fingerprint.
     It is already part of the code, and is shown for information only.
     A platform with no identity, such as a VM outside a cloud platform, has none.
     """
@@ -225,6 +266,39 @@ def licence_activation_request(
     fingerprint = activation_request.environment_fingerprint or "none on this platform"
     print_info(f"Environment fingerprint: {fingerprint}")
     print_info("Paste the code into the activation page of the DataMasque Portal.")
+    print_info(f"Then pass the response code it gives you to `{ACTIVATE_LICENCE_COMMAND}`.")
+
+
+@app.command(ACTIVATE_LICENCE_NAME)
+def activate_licence(
+    response_code: str = typer.Argument(
+        help=f"Response code from the DataMasque Portal, or '{STDIN_MARKER}' to read it from stdin.",
+    ),
+    profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
+    is_json: bool = typer.Option(False, "--json", help="Output as JSON"),
+) -> None:
+    """
+    Activate the pending licence with the response code from the DataMasque Portal.
+
+    The activation page of the DataMasque Portal gives the response code
+    for the request code from `dm system licence-activation-request`.
+    DataMasque checks that the response code was issued for this deployment and this pending licence,
+    then installs the pending licence in place of any licence already installed.
+    """
+    response_code = read_value_or_stdin(response_code, subject="The response code")
+
+    client = get_client(profile)
+    try:
+        activated = client.activate_license(response_code)
+    except LicenseActivationError as e:
+        code, hint = ACTIVATE_LICENCE_ERROR_HANDLING.get(e.code, (ErrorCode.ERROR, None))
+        abort(str(e), code=code, hint=hint)
+
+    if should_emit_json(is_json):
+        print_json(_licence_status_json(activated, LicenceStatus.INSTALLED))
+        return
+
+    print_success(f"Licence '{activated.name}' activated and installed.")
 
 
 @app.command(ABANDON_PENDING_NAME)

@@ -24,7 +24,7 @@ from datamasque.client.models.ifm import (
 
 from datamasque_cli.client import get_ifm_client
 from datamasque_cli.errors import ErrorCode, abort, abort_api_error, confirm_or_abort
-from datamasque_cli.fileio import read_text_or_abort
+from datamasque_cli.fileio import STDIN_MARKER, read_text_or_abort
 from datamasque_cli.output import print_error, print_json, print_success, render_output
 
 app = typer.Typer(help="Manage in-flight-masking (IFM) ruleset plans and execute masks.", no_args_is_help=True)
@@ -48,7 +48,7 @@ def _options_from_flags(
 
 
 def _load_mask_input(data: str) -> list[Any]:
-    if data == "-":
+    if data == STDIN_MARKER:
         raw = sys.stdin.read()
     else:
         raw = read_text_or_abort(Path(data))
@@ -216,7 +216,7 @@ def mask(
         ...,
         "--data",
         "-d",
-        help="Path to a JSON file containing a list of records to mask, or '-' to read from stdin.",
+        help=f"Path to a JSON file containing a list of records to mask, or '{STDIN_MARKER}' to read from stdin.",
     ),
     disable_instance_secret: bool = typer.Option(
         False, "--disable-instance-secret", help="Disable the per-instance secret for this run."
