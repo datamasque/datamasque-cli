@@ -1,8 +1,12 @@
 name: Release
 
+# tag-release.yml pushes the tag when a release pull request merges (see "Releasing" in CONTRIBUTING.md).
+# The build installs every package from PyPI, datamasque-python included, as a user does.
+
 on:
   push:
     tags:
+      # `*` also matches a `.`, so this matches tags with four and five parts (v3.27.1.0, v3.27.1.0.1).
       - 'v*.*.*'
 
 jobs:
@@ -22,14 +26,7 @@ jobs:
 
       - name: Verify tag matches package version
         run: |
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          PKG_VERSION="$(uv run python -c 'import tomllib,sys; print(tomllib.loads(open("pyproject.toml","rb").read().decode())["project"]["version"])')"
-          echo "Tag version:     ${TAG_VERSION}"
-          echo "Package version: ${PKG_VERSION}"
-          if [ "${TAG_VERSION}" != "${PKG_VERSION}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match pyproject.toml version ${PKG_VERSION}"
-            exit 1
-          fi
+          python3 scripts/release_tools.py check-version "${GITHUB_REF_NAME#v}"
 
       - name: Build
         run: |

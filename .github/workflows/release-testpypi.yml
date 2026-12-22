@@ -2,6 +2,16 @@ name: Release (TestPyPI)
 
 on:
   workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag, or commit SHA to build from'
+        required: true
+        default: 'main'
+      dev_version:
+        description: >-
+          PEP 440 pre/dev version to publish (e.g. 3.27.2.0.dev1, 3.27.2.0a2, 3.27.2.0rc1).
+          The version in pyproject.toml is that of the last release, so it cannot be published as-is.
+        required: true
 
 jobs:
   build:
@@ -9,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v5
@@ -18,11 +30,23 @@ jobs:
       - name: Set up Python
         run: uv python install 3.12
 
+      - name: Set the dev version
+        # Pass the input through the environment, never interpolated into the script body:
+        # `${{ }}` is expanded into the script text before the shell runs, so splicing it inline
+        # would let a crafted dev_version inject shell commands before the script could reject it.
+        env:
+          DEV_VERSION: ${{ inputs.dev_version }}
+        # `set-dev-version` rejects anything that is not a pre-release or dev version:
+        # a release goes through the release pull request.
+        run: python3 scripts/release_tools.py set-dev-version "${DEV_VERSION}"
+
       - name: Show package version
+        env:
+          REF: ${{ inputs.ref }}
         run: |
-          VERSION="$(uv run python -c 'import tomllib; print(tomllib.loads(open("pyproject.toml","rb").read().decode())["project"]["version"])')"
-          echo "Publishing version: ${VERSION}"
-          echo "::notice title=TestPyPI version::${VERSION}"
+          VERSION="$(python3 scripts/release_tools.py version)"
+          echo "Publishing version: ${VERSION} (from ref ${REF})"
+          echo "::notice title=TestPyPI version::${VERSION} from ${REF}"
 
       - name: Build
         run: |
@@ -32,8 +56,12 @@ jobs:
       - name: Validate distributions
         run: uvx twine check dist/*
 
+      # A dev build may need a datamasque-python that is not on PyPI,
+      # so the client comes from the branch with the name of `ref`, else from `main`.
       - name: Fresh install smoke test
-        run: ./scripts/installation_smoke_test.sh
+        env:
+          CLIENT_HEAD_REF: ${{ inputs.ref }}
+        run: ./scripts/installation_smoke_test.sh --client-branch
 
       - name: Upload distributions
         uses: actions/upload-artifact@v4

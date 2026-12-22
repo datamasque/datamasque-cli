@@ -1,0 +1,73 @@
+name: Tag release
+
+# Tags the merge commit of a release pull request (see prepare-release.yml).
+# The tag starts release.yml, which publishes to PyPI.
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Tag the release
+    if: >-
+      github.event.pull_request.merged == true
+      && startsWith(github.event.pull_request.head.ref, 'release/')
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      # A tag pushed with the default GITHUB_TOKEN starts no workflow, so release.yml would never run.
+      - name: Get a token for the release app
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          token: ${{ steps.app-token.outputs.token }}
+          # The merge commit and its parents, one of which is the head of the release branch.
+          fetch-depth: 2
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Tag the merge commit
+        # Pass the branch name through the environment, never interpolated into the script body.
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # CI and the approval covered the release branch.
+          # The merge commit has more than that when the base branch moved after the branch was last updated.
+          # The release branch is a parent of the merge commit, so the checkout has it.
+          if ! git cat-file -e "${HEAD_SHA}^{commit}"; then
+            echo "::error::The head of ${HEAD_REF} is not a parent of the merge commit. Merge a release pull request with a merge commit."
+            exit 1
+          fi
+          if ! git diff --quiet "${HEAD_SHA}" HEAD; then
+            echo "::error::The merge commit differs from ${HEAD_REF}, so it has changes that the release pull request did not have. See \"Releasing\" in CONTRIBUTING.md."
+            git diff --stat "${HEAD_SHA}" HEAD
+            exit 1
+          fi
+          PKG_VERSION="${HEAD_REF#release/}"
+          python3 scripts/release_tools.py check-version "${PKG_VERSION}"
+          # prepare-release.yml locks the release once the pinned datamasque-python is on PyPI,
+          # and the pull request is a draft until then.
+          # This fails for one that was marked ready and merged by hand before that.
+          if ! uv lock --check; then
+            echo "::error::uv.lock is not that of ${PKG_VERSION}, or the datamasque-python that it pins is not on PyPI. See \"Releasing\" in CONTRIBUTING.md."
+            exit 1
+          fi
+          # A second run of this job, after a later step failed, finds the tag already pushed.
+          if [ "$(git ls-remote --tags origin "refs/tags/v${PKG_VERSION}" | cut -f1)" = "$(git rev-parse HEAD)" ]; then
+            echo "Tag v${PKG_VERSION} is already on this commit."
+          else
+            git tag "v${PKG_VERSION}"
+            git push origin "v${PKG_VERSION}"
+          fi

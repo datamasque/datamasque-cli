@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+- The version number of `datamasque-cli` is now the version number of the
+  DataMasque release it supports, and each release supports that DataMasque
+  version only. See "Compatibility" in `README.md`.
+  - With DataMasque 3.27.1.0 or later, install the version of your
+    DataMasque, as `datamasque-cli==3.27.1.0.*`.
+  - With an earlier DataMasque, stay on `datamasque-cli` 1.x, as
+    `datamasque-cli<2`. See v1.7.0 for the DataMasque versions that 1.x
+    supports.
+- `dm` needs the `datamasque-python` of the same DataMasque version. In an
+  environment that pins both packages, change `datamasque-python<2` to
+  `datamasque-python==3.27.1.0.*`.
+
 ## v1.7.0
 
 `dm` works with DataMasque projects.
