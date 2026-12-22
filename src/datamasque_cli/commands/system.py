@@ -2,18 +2,60 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from http import HTTPStatus
 from pathlib import Path
 
 import typer
-from datamasque.client.exceptions import DataMasqueApiError
+from datamasque.client.exceptions import DataMasqueApiError, LicenseActivationError, LicenseActivationErrorCode
+from datamasque.client.models.license import PendingLicense
 
 from datamasque_cli.client import get_client, get_unauthenticated_client
 from datamasque_cli.commands.rulesets import export_bundle, import_bundle
-from datamasque_cli.errors import ErrorCode, abort, abort_api_error
-from datamasque_cli.output import print_json, print_success, print_warning, render_output, should_emit_json
+from datamasque_cli.errors import ErrorCode, abort, abort_api_error, confirm_or_abort
+from datamasque_cli.output import (
+    print_info,
+    print_json,
+    print_success,
+    print_warning,
+    render_output,
+    should_emit_json,
+)
 
 app = typer.Typer(help="System administration commands.", no_args_is_help=True)
+
+
+class LicenceUploadStatus(StrEnum):
+    """What DataMasque did with an uploaded licence, as `dm system upload-licence --json` reports it."""
+
+    INSTALLED = "installed"
+    PENDING = "pending"
+
+
+# Each name is shared by its command and the hints that point at it.
+UPLOAD_LICENCE_NAME = "upload-licence"
+ACTIVATION_REQUEST_NAME = "licence-activation-request"
+ABANDON_PENDING_NAME = "abandon-pending-licence"
+UPLOAD_LICENCE_COMMAND = f"dm system {UPLOAD_LICENCE_NAME}"
+ACTIVATION_REQUEST_COMMAND = f"dm system {ACTIVATION_REQUEST_NAME}"
+ABANDON_PENDING_COMMAND = f"dm system {ABANDON_PENDING_NAME}"
+
+# The `ErrorCode` and hint for each reason the server cannot create an activation request code.
+# A reason that is absent aborts with `ErrorCode.ERROR` and no hint.
+ACTIVATION_ERROR_HANDLING: dict[LicenseActivationErrorCode, tuple[ErrorCode, str]] = {
+    LicenseActivationErrorCode.no_pending_license: (
+        ErrorCode.NOT_FOUND,
+        f"Upload a licence that requires activation with `{UPLOAD_LICENCE_COMMAND}`.",
+    ),
+    LicenseActivationErrorCode.invalid_pending_license: (
+        ErrorCode.INVALID_INPUT,
+        f"Run `{ABANDON_PENDING_COMMAND}`, then upload a valid licence.",
+    ),
+    LicenseActivationErrorCode.host_header_too_long: (
+        ErrorCode.INVALID_INPUT,
+        "Point the profile at a DataMasque hostname of at most 253 characters.",
+    ),
+}
 
 
 @app.command()
@@ -56,6 +98,9 @@ def licence(
         "expiry_date": expiry,
         "days_until_expiry": info.days_until_expiry,
         "platform_name": info.platform_name,
+        # Both are `None` on a DataMasque version without licence activation.
+        "requires_activation": info.requires_activation,
+        "is_activated": info.is_activated,
     }
     render_output(data, is_json=is_json, title="Licence")
 
@@ -100,15 +145,104 @@ def import_config(
     )
 
 
-@app.command("upload-licence")
+@app.command(UPLOAD_LICENCE_NAME)
 def upload_licence(
     file: Path = typer.Argument(help="Path to .lic licence file", exists=True, readable=True),
     profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
+    is_json: bool = typer.Option(False, "--json", help="Output as JSON"),
 ) -> None:
-    """Upload a DataMasque licence file."""
+    """
+    Upload a DataMasque licence file.
+
+    A licence that requires activation does not replace a licence that is already installed.
+    DataMasque keeps it pending until it is activated,
+    and any licence already installed stays in effect.
+    """
     client = get_client(profile)
-    client.upload_license_file(str(file))
-    print_success(f"Licence file '{file.name}' uploaded.")
+    uploaded_licence = client.upload_license_file(str(file))
+    is_pending = isinstance(uploaded_licence, PendingLicense)
+
+    if should_emit_json(is_json):
+        print_json(
+            {
+                "status": LicenceUploadStatus.PENDING if is_pending else LicenceUploadStatus.INSTALLED,
+                "uuid": uploaded_licence.uuid,
+                "name": uploaded_licence.name,
+                "type": uploaded_licence.type,
+            }
+        )
+        return
+
+    if not is_pending:
+        print_success(f"Licence file '{file.name}' uploaded.")
+        return
+
+    print_warning(
+        f"Licence '{uploaded_licence.name}' is uploaded but pending activation. "
+        "Any licence already installed stays in effect."
+    )
+    print_info(f"Run `{ACTIVATION_REQUEST_COMMAND}` for the code to paste into the DataMasque Portal.")
+    print_info(f"Run `{ABANDON_PENDING_COMMAND}` to remove the pending licence.")
+
+
+@app.command(ACTIVATION_REQUEST_NAME)
+def licence_activation_request(
+    profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
+    is_json: bool = typer.Option(False, "--json", help="Output as JSON"),
+) -> None:
+    """
+    Show the activation request code for the licence that is pending activation.
+
+    Paste the code into the activation page of the DataMasque Portal.
+    The code stays the same until the pending licence is abandoned or replaced,
+    the platform identity of the DataMasque instance changes,
+    or DataMasque restarts.
+
+    The environment fingerprint is the identity of the platform DataMasque runs on,
+    such as an EC2 instance, and the activation is tied to it.
+    It is already part of the code, and is shown for information only.
+    A platform with no identity, such as a VM outside a cloud platform, has none.
+    """
+    client = get_client(profile)
+    try:
+        activation_request = client.get_license_activation_request()
+    except LicenseActivationError as e:
+        code, hint = ACTIVATION_ERROR_HANDLING.get(e.code, (ErrorCode.ERROR, None))
+        abort(str(e), code=code, hint=hint)
+
+    if should_emit_json(is_json):
+        print_json(
+            {
+                "request_code": activation_request.request_code,
+                "environment_fingerprint": activation_request.environment_fingerprint,
+                "created_at": activation_request.created_at.isoformat(),
+            }
+        )
+        return
+
+    # Printed bare, because a table would wrap the code and break copying it.
+    typer.echo(activation_request.request_code)
+    fingerprint = activation_request.environment_fingerprint or "none on this platform"
+    print_info(f"Environment fingerprint: {fingerprint}")
+    print_info("Paste the code into the activation page of the DataMasque Portal.")
+
+
+@app.command(ABANDON_PENDING_NAME)
+def abandon_pending_licence(
+    profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
+    is_confirmed: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation"),
+) -> None:
+    """
+    Remove the licence that is pending activation.
+
+    Any licence already installed stays in effect.
+    Does nothing when no licence is pending.
+    """
+    if not is_confirmed:
+        confirm_or_abort("Abandon the licence that is pending activation?")
+    client = get_client(profile)
+    client.abandon_pending_license()
+    print_success("No licence is pending activation.")
 
 
 @app.command("admin-install")

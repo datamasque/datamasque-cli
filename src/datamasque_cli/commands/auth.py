@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import typer
+from datamasque.client.models.license import LicenseInfo
 
 from datamasque_cli.client import get_client, profile_from_env
 from datamasque_cli.config import DEFAULT_PROFILE, Profile, load_config, save_config
 from datamasque_cli.errors import ErrorCode, abort
-from datamasque_cli.output import print_info, print_success, print_table
+from datamasque_cli.output import print_info, print_success, print_table, print_warning
 
 # `login` and `status` handle connection errors locally
 # because they need softer behaviour than `get_client`'s hard abort:
@@ -15,6 +16,38 @@ from datamasque_cli.output import print_info, print_success, print_table
 # and status prints profile info before attempting connection.
 
 app = typer.Typer(help="Authentication and profile management.", no_args_is_help=True)
+
+# The `license_source` of a DataMasque instance that uses an AWS Contract License, not its licence file.
+CLOUD_LICENCE_SOURCE = "cloud"
+# The `checkout_mode` of a DataMasque instance whose admin stopped it checking out its contract.
+DISABLED_CHECKOUT_MODE = "disabled"
+
+
+def _is_masking_blocked_by_activation(license_info: LicenseInfo) -> bool:
+    """
+    Whether DataMasque refuses to mask because the installed licence is not activated.
+
+    The activation fields always describe the installed licence file,
+    even when that file is not what lets DataMasque mask.
+    An instance switched from its licence file to an AWS Contract License masks under the contract,
+    so the file it no longer uses can be unactivated without blocking anything.
+    That holds only while the instance checks out the contract.
+    With checkout disabled no contract is in effect and DataMasque falls back to the licence file,
+    although it still reports the licence source as the cloud.
+    A Dynamic licence was never switched away from: it is the licence the instance runs on,
+    so DataMasque still checks its activation.
+    """
+    metadata = license_info.switchable_license_metadata
+    is_masking_under_contract = (
+        metadata is not None
+        and metadata.license_source == CLOUD_LICENCE_SOURCE
+        and metadata.checkout_mode != DISABLED_CHECKOUT_MODE
+    )
+    # `is_contract_product` is the library's name for "the installed licence is a Dynamic licence".
+    is_dynamic_licence = bool(license_info.is_contract_product)
+    if is_masking_under_contract and not is_dynamic_licence:
+        return False
+    return bool(license_info.requires_activation and not license_info.is_activated)
 
 
 @app.command()
@@ -161,3 +194,5 @@ def status() -> None:
     print_info(f"Licence: {license_info.uuid}")
     expiry = license_info.expiry_date.isoformat() if license_info.expiry_date else "unknown"
     print_info(f"Expiry: {expiry}")
+    if _is_masking_blocked_by_activation(license_info):
+        print_warning("Licence is not activated, so DataMasque cannot mask.")
