@@ -118,6 +118,8 @@ strict-equality-semantics = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# `tests/test_release_tools.py` imports from `scripts/`.
+pythonpath = ["."]
 markers = [
     "integration: requires a running DataMasque instance (see README)",
 ]

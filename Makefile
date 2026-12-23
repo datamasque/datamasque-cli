@@ -1,15 +1,24 @@
-.PHONY: install lint format ty test test-integration test-integration-local check build smoke release-patch release-minor release-major
+.PHONY: install install-client lint format format-check ty test test-integration test-integration-local check build smoke
 
 install:
 	uv sync
 
+# Install `datamasque-python` from a branch of its repository, as CI does:
+# the branch with the name of the current branch, else `main`.
+# A later `uv sync` or `uv run` puts the locked version back;
+# pass `--no-sync` to `uv run`, or set `UV_NO_SYNC=1`, to keep this one.
+# Usage: make install-client
+#        make install-client CLIENT_BASE_REF=epic/DM-1234-a-b-c  (tried after the current branch)
+install-client:
+	@requirement="$$(./scripts/client_requirement.sh)" && uv pip install "$$requirement"
+
 lint:
-	uv run ruff check src/ tests/
+	uv run ruff check src/ scripts/ tests/
 	uv run deptry src/
 
 format:
-	uv run ruff format src/ tests/
-	uv run ruff check --fix --select I src/ tests/
+	uv run ruff format src/ scripts/ tests/
+	uv run ruff check --fix --select I src/ scripts/ tests/
 
 ty:
 	uv run ty check src/
@@ -29,44 +38,14 @@ test-integration-local:
 check: lint format-check ty test smoke
 
 format-check:
-	uv run ruff format --check src/ tests/
+	uv run ruff format --check src/ scripts/ tests/
 
 build:
 	uv build
 
-# Build the wheel and install it into a clean venv, as a user's machine would.
+# Build the wheel and install it into a clean venv, as a user's machine would,
+# with `datamasque-python` from its branch (see `install-client`).
 smoke:
 	rm -rf dist
 	uv build
-	./scripts/installation_smoke_test.sh
-
-# Bump version, commit, tag, push — CI publishes automatically.
-# Usage: make release-patch  (0.1.0 → 0.1.1)
-#        make release-minor  (0.1.0 → 0.2.0)
-#        make release-major  (0.1.0 → 1.0.0)
-release-patch: check
-	$(eval VERSION := $(shell python3 scripts/bump_version.py patch))
-	uv lock
-	git add pyproject.toml uv.lock
-	git commit -m "Release v$(VERSION)"
-	git tag "v$(VERSION)"
-	git push && git push --tags
-	@echo "Released v$(VERSION) — CI will publish to PyPI (https://pypi.org/p/datamasque-cli)"
-
-release-minor: check
-	$(eval VERSION := $(shell python3 scripts/bump_version.py minor))
-	uv lock
-	git add pyproject.toml uv.lock
-	git commit -m "Release v$(VERSION)"
-	git tag "v$(VERSION)"
-	git push && git push --tags
-	@echo "Released v$(VERSION) — CI will publish to PyPI (https://pypi.org/p/datamasque-cli)"
-
-release-major: check
-	$(eval VERSION := $(shell python3 scripts/bump_version.py major))
-	uv lock
-	git add pyproject.toml uv.lock
-	git commit -m "Release v$(VERSION)"
-	git tag "v$(VERSION)"
-	git push && git push --tags
-	@echo "Released v$(VERSION) — CI will publish to PyPI (https://pypi.org/p/datamasque-cli)"
+	./scripts/installation_smoke_test.sh --client-branch

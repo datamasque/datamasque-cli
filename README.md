@@ -33,6 +33,34 @@ To run without installing:
 uvx --from datamasque-cli dm
 ```
 
+### Compatibility
+
+From version `3.27.1.0`,
+a release of `datamasque-cli` has the version number of the DataMasque release it supports.
+The commands above install the most recent release, which supports the most recent DataMasque release.
+To install the release for your DataMasque, give its version.
+For DataMasque 3.27.1.0:
+
+```console
+uv tool install "datamasque-cli==3.27.1.0.*"
+uvx --from "datamasque-cli==3.27.1.0.*" dm      # or run without installing
+```
+
+A fix to the CLI between DataMasque releases adds a fifth part to the version, such as `3.27.1.0.1`.
+The `.*` at the end of the specifier accepts those fixes,
+and does not accept the CLI of a later DataMasque release, such as `3.27.1.1` or `3.27.2.0`.
+
+Each release supports its own DataMasque version only.
+When you upgrade DataMasque, install the `datamasque-cli` of the new version with the same command.
+`uv tool upgrade datamasque-cli` keeps the specifier of the install, so it does not move to another DataMasque version.
+Read the "Breaking changes" headings in [CHANGELOG.md](https://github.com/datamasque/datamasque-cli/blob/main/CHANGELOG.md)
+for the versions between your old one and your new one before you upgrade.
+
+Versions `1.x` are for DataMasque 3.26 and earlier:
+`1.7.0` for DataMasque 3.26.22.0 and later, and `1.5.1` for earlier versions.
+A version specifier such as `<2` or `~=1.7` keeps a project on `1.x` and gives no error.
+Change it when you upgrade DataMasque to 3.27.1.0 or later.
+
 ## Quickstart
 
 > [!NOTE]

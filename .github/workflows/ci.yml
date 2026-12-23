@@ -9,6 +9,16 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # The branches of datamasque-python that `scripts/client_requirement.sh` tries, before `main`:
+  # the branch with the name of this pull request's head branch, then of its base branch.
+  # A push has its own branch and no base.
+  # The names reach the script through the environment, never interpolated into a script body.
+  CLIENT_HEAD_REF: ${{ github.head_ref || github.ref_name }}
+  CLIENT_BASE_REF: ${{ github.base_ref }}
+  # `uv run` would otherwise sync to `uv.lock`, and put the locked datamasque-python back.
+  UV_NO_SYNC: '1'
+
 jobs:
   lint:
     name: Lint
@@ -28,10 +38,10 @@ jobs:
         run: uv sync --frozen
 
       - name: ruff check
-        run: uv run ruff check src tests
+        run: uv run ruff check src scripts tests
 
       - name: ruff format --check
-        run: uv run ruff format --check src tests
+        run: uv run ruff format --check src scripts tests
 
       # Fails when `src` imports a package `pyproject.toml` does not declare.
       - name: deptry
@@ -53,6 +63,9 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --frozen
+
+      - name: Install datamasque-python from its branch
+        run: make install-client
 
       - name: ty
         run: uv run ty check
@@ -77,6 +90,9 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --frozen --python ${{ matrix.python-version }}
+
+      - name: Install datamasque-python from its branch
+        run: make install-client
 
       - name: pytest
         run: >-
@@ -109,5 +125,21 @@ jobs:
           rm -rf dist
           uv build
 
+      # Every package but datamasque-python comes from PyPI, so this still finds undeclared imports.
       - name: Install wheel into a clean venv and run dm
-        run: ./scripts/installation_smoke_test.sh
+        run: ./scripts/installation_smoke_test.sh --client-branch
+
+  breaking-changes:
+    name: Breaking changes (CHANGELOG.md)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The check reads every commit of the pull request, and `CHANGELOG.md` of the base branch.
+          fetch-depth: 0
+
+      - name: Check that a breaking commit has an item under "Breaking changes"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 scripts/release_tools.py check-breaking "origin/${BASE_REF}"

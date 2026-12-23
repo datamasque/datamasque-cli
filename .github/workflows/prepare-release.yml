@@ -1,0 +1,144 @@
+name: Prepare release
+# The release cycle of DataMasque reads the version from this title, to tell its own run from a run for another version.
+run-name: Prepare release ${{ inputs.version }}
+
+# Opens the release pull request for a DataMasque version.
+# Merging that pull request tags the release (tag-release.yml), and the tag publishes it (release.yml).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: >-
+          The DataMasque version to release, such as 3.27.1.0.
+          A fix to the CLI between DataMasque releases adds a fifth part, such as 3.27.1.0.1.
+        required: true
+      base:
+        description: 'Branch to release from, which the pull request is opened against'
+        required: true
+        default: 'main'
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Open the release pull request
+    runs-on: ubuntu-latest
+    steps:
+      # A pull request opened with the default GITHUB_TOKEN starts no workflow, so CI would never run on it.
+      - name: Get a token for the release app
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base }}
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set the version and the datamasque-python pin, and name the changelog entry
+        # Pass the inputs through the environment, never interpolated into the script body:
+        # `${{ }}` is expanded into the script text before the shell runs,
+        # so a crafted input could inject shell commands before `prepare` validates the version.
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 scripts/release_tools.py prepare "${VERSION}"
+
+      # The new pin can be locked only when the datamasque-python of this DataMasque version is on PyPI,
+      # which is after its own release pull request has merged.
+      # Until then the pull request is a draft with the `uv.lock` of the last release.
+      # A second run of this workflow, when the client is on PyPI, adds `uv.lock` and marks it ready for review.
+      - name: Lock, when the pinned datamasque-python is on PyPI
+        id: lock
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          # `prepare` has validated the version. Its first four parts are the DataMasque version, which the pin names.
+          CLIENT_VERSION="$(printf '%s' "${VERSION}" | cut -d. -f1-4)"
+          STATUS="$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/datamasque-python/${CLIENT_VERSION}/json")"
+          case "${STATUS}" in
+            200)
+              uv lock --refresh
+              echo "locked=true" >> "${GITHUB_OUTPUT}"
+              ;;
+            404)
+              echo "datamasque-python ${CLIENT_VERSION} is not on PyPI yet, so the pull request is a draft and uv.lock does not change."
+              echo "locked=false" >> "${GITHUB_OUTPUT}"
+              ;;
+            *)
+              echo "::error::PyPI answered ${STATUS} for datamasque-python ${CLIENT_VERSION}. Run this workflow again."
+              exit 1
+              ;;
+          esac
+
+      # CI of the release pull request installs datamasque-python from the client branch of the same name
+      # (see scripts/client_requirement.sh), and takes client `main`, which has an older version, when there is none.
+      # The release cycle starts the workflows of both repositories together, so wait for the client's.
+      # The tag stands for the branch when the client is released already.
+      # A fix to the CLI alone, with a five-part version, has no client release to wait for.
+      - name: Wait for the release branch of datamasque-python
+        env:
+          VERSION: ${{ inputs.version }}
+          CLIENT_REPOSITORY: https://github.com/datamasque/datamasque-python
+        run: |
+          case "${VERSION}" in
+            *.*.*.*.*)
+              echo "${VERSION} is a fix to the CLI, so there is no client release to wait for."
+              exit 0
+              ;;
+          esac
+          for _ in $(seq 1 30); do
+            if [ -n "$(git ls-remote "${CLIENT_REPOSITORY}" "refs/heads/release/${VERSION}" "refs/tags/v${VERSION}")" ]; then
+              echo "datamasque-python has the branch or the tag of ${VERSION}."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::datamasque-python has no release/${VERSION} branch and no v${VERSION} tag. Run its Prepare release workflow for ${VERSION} first."
+          exit 1
+
+      - name: Open the pull request
+        env:
+          VERSION: ${{ inputs.version }}
+          BASE: ${{ inputs.base }}
+          LOCKED: ${{ steps.lock.outputs.locked }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          BRANCH="release/${VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "${BRANCH}"
+          git commit -am "chore: release ${VERSION}"
+          # A second run for the same version replaces the commit of the first,
+          # and the pull request of the first run then shows the new commit.
+          git push --force origin "${BRANCH}"
+          # The pull request is a draft exactly while `uv.lock` is not that of this release.
+          NUMBER="$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "${NUMBER}" ]; then
+            if [ "${LOCKED}" = "true" ]; then
+              gh pr ready "${NUMBER}"
+            else
+              gh pr ready --undo "${NUMBER}"
+            fi
+            exit 0
+          fi
+          if [ "${LOCKED}" = "true" ]; then
+            gh pr create \
+              --base "${BASE}" \
+              --head "${BRANCH}" \
+              --title "chore: release ${VERSION}" \
+              --body "Release ${VERSION}. The merge tags \`v${VERSION}\` and starts the publish to PyPI, so do not merge it before the DataMasque release is signed off."
+          else
+            gh pr create \
+              --draft \
+              --base "${BASE}" \
+              --head "${BRANCH}" \
+              --title "chore: release ${VERSION}" \
+              --body "Release ${VERSION}. This is a draft because the datamasque-python that it pins is not on PyPI yet, so \`uv.lock\` is still that of the last release. When the client is on PyPI, run Prepare release again for ${VERSION}: it adds \`uv.lock\` and marks this pull request ready for review. Approve it then. The merge tags \`v${VERSION}\` and starts the publish to PyPI."
+          fi
