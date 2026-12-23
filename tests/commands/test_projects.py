@@ -6,10 +6,12 @@ from http import HTTPStatus
 from unittest.mock import MagicMock, patch
 
 import pytest
+from datamasque.client import DataMasqueClient
 from datamasque.client.exceptions import DataMasqueApiError, ProjectDeleteConflictError
 from datamasque.client.models.project import (
     Project,
     ProjectCreateRequest,
+    ProjectDeleteCheck,
     ProjectDeleteConflict,
     ProjectDeleteConflictReason,
     ProjectUpdateRequest,
@@ -51,7 +53,7 @@ def _with_deleted_projects(client: MagicMock, *deleted: Project) -> None:
 
 @pytest.fixture()
 def client() -> Iterator[MagicMock]:
-    client = with_projects(MagicMock(), DEFAULT, FINANCE)
+    client = with_projects(MagicMock(spec=DataMasqueClient), DEFAULT, FINANCE)
     with patch(f"{MODULE}.get_client", return_value=client):
         yield client
 
@@ -169,55 +171,212 @@ def test_update_with_nothing_to_change_is_rejected_without_a_request(client: Mag
     client.update_project.assert_not_called()
 
 
+IN_USE = ProjectDeleteConflict(
+    reason=ProjectDeleteConflictReason.in_use,
+    detail='Connection "orders" of project "Retail" uses the connection fileset "exports".',
+)
+
+DELETE_CONFLICT_ERROR = (
+    "Error: The project's resources cannot be deleted:\n"
+    '  Connection "orders" of project "Retail" uses the connection fileset "exports".\n'
+)
+
+
+RESOURCES_CHANGED = (
+    "The project's resources have changed since they were checked. Check the project again before you delete it."
+)
+
+
+def _conflict_error(*conflicts: ProjectDeleteConflict, detail: str = "conflict") -> ProjectDeleteConflictError:
+    response = make_api_response({"detail": detail}, is_ok=False)
+    response.status_code = HTTPStatus.CONFLICT
+    return ProjectDeleteConflictError(detail, response=response, conflicts=list(conflicts))
+
+
 def test_delete_moves_the_resources_to_the_destination(client: MagicMock, runner: CliRunner) -> None:
     result = runner.invoke(app, ["projects", "delete", "finance", "--to", "default", "--yes"])
 
     assert result.exit_code == 0
-    client.delete_project.assert_called_once_with(FINANCE, DEFAULT)
-    client.get_project_delete_conflicts.assert_not_called()
+    assert result.stderr == "Project 'Finance' deleted; its resources moved to 'Default'.\n"
+    client.delete_project.assert_called_once_with(FINANCE, DEFAULT, delete_resources=False, resources_token=None)
+    client.get_project_delete_check.assert_not_called()
     client.list_projects.assert_called_once_with()
 
 
-def test_delete_refused_by_a_conflict_lists_it(client: MagicMock, runner: CliRunner) -> None:
-    response = make_api_response({}, is_ok=False)
-    response.status_code = HTTPStatus.CONFLICT
-    client.delete_project.side_effect = ProjectDeleteConflictError(
-        "conflict", response=response, conflicts=[NAME_CLASH]
+def test_delete_with_delete_resources_deletes_the_resources(client: MagicMock, runner: CliRunner) -> None:
+    result = runner.invoke(app, ["projects", "delete", "finance", "--delete-resources", "--yes"])
+
+    assert result.exit_code == 0
+    assert result.stderr == "Project 'Finance' and its resources deleted.\n"
+    client.delete_project.assert_called_once_with(FINANCE, None, delete_resources=True, resources_token=None)
+    client.get_project_delete_check.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "options",
+    [[], ["--to", "default", "--delete-resources"]],
+    ids=["neither", "both"],
+)
+def test_delete_needs_exactly_one_of_to_and_delete_resources(
+    client: MagicMock, runner: CliRunner, options: list[str]
+) -> None:
+    result = runner.invoke(app, ["projects", "delete", "finance", *options, "--yes"])
+
+    assert result.exit_code == ExitCode.INVALID_INPUT
+    assert result.stderr.startswith("Error: Pass either --to or --delete-resources, and not both.\n")
+    client.delete_project.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("resource_counts", "prompt", "resources_token"),
+    [
+        ({"connections": 2, "seeds": 3}, "Delete project 'Finance' and its 5 resources?", "3b1f0c9d"),
+        ({"connections": 1, "seeds": 0}, "Delete project 'Finance' and its 1 resource?", "7a2e4f6b"),
+        (None, "Delete project 'Finance' and all of its resources?", None),
+    ],
+    ids=["several", "one", "no-counts"],
+)
+def test_delete_with_delete_resources_confirms_with_the_number_of_resources_and_deletes_only_those_resources(
+    client: MagicMock,
+    runner: CliRunner,
+    resource_counts: dict[str, int] | None,
+    prompt: str,
+    resources_token: str | None,
+) -> None:
+    client.get_project_delete_check.return_value = ProjectDeleteCheck(
+        conflicts=[], resource_counts=resource_counts, resources_token=resources_token
     )
 
-    result = runner.invoke(app, ["projects", "delete", "finance", "--to", "default", "--yes"])
+    result = runner.invoke(app, ["projects", "delete", "finance", "--delete-resources"], input="y\n")
+
+    assert result.exit_code == 0
+    assert prompt in result.output
+    client.get_project_delete_check.assert_called_once_with(FINANCE, None, delete_resources=True)
+    client.delete_project.assert_called_once_with(FINANCE, None, delete_resources=True, resources_token=resources_token)
+
+
+def test_delete_with_delete_resources_declined_at_the_prompt_deletes_nothing(
+    client: MagicMock, runner: CliRunner
+) -> None:
+    client.get_project_delete_check.return_value = ProjectDeleteCheck(conflicts=[], resource_counts={"seeds": 3})
+
+    result = runner.invoke(app, ["projects", "delete", "finance", "--delete-resources"], input="n\n")
+
+    assert result.exit_code == ExitCode.CANCELLED
+    client.delete_project.assert_not_called()
+
+
+def test_delete_with_delete_resources_shows_why_the_check_failed_instead_of_confirming(
+    client: MagicMock, runner: CliRunner
+) -> None:
+    with_projects(client, FINANCE)
+    client.get_project_delete_check.side_effect = _api_error(
+        HTTPStatus.BAD_REQUEST, "The only project cannot be deleted."
+    )
+
+    result = runner.invoke(app, ["projects", "delete", "finance", "--delete-resources"])
+
+    assert result.exit_code == ExitCode.INVALID_INPUT
+    assert result.stderr == "Error: Failed to check project 'Finance': The only project cannot be deleted.\n"
+    client.delete_project.assert_not_called()
+
+
+def test_delete_with_delete_resources_lists_a_conflict_instead_of_confirming(
+    client: MagicMock, runner: CliRunner
+) -> None:
+    client.get_project_delete_check.return_value = ProjectDeleteCheck(conflicts=[IN_USE])
+
+    result = runner.invoke(app, ["projects", "delete", "finance", "--delete-resources"])
 
     assert result.exit_code == ExitCode.CONFLICT
-    assert result.stderr == CONFLICT_ERROR
+    assert result.stderr == DELETE_CONFLICT_ERROR
+    client.delete_project.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("options", "conflict", "stderr"),
+    [
+        (["--to", "default"], NAME_CLASH, CONFLICT_ERROR),
+        (["--delete-resources"], IN_USE, DELETE_CONFLICT_ERROR),
+    ],
+    ids=["move", "delete-resources"],
+)
+def test_delete_refused_by_a_conflict_lists_it(
+    client: MagicMock, runner: CliRunner, options: list[str], conflict: ProjectDeleteConflict, stderr: str
+) -> None:
+    client.delete_project.side_effect = _conflict_error(conflict)
+
+    result = runner.invoke(app, ["projects", "delete", "finance", *options, "--yes"])
+
+    assert result.exit_code == ExitCode.CONFLICT
+    assert result.stderr == stderr
+
+
+def test_delete_refused_without_conflicts_shows_the_reason_the_server_gave(
+    client: MagicMock, runner: CliRunner
+) -> None:
+    client.get_project_delete_check.return_value = ProjectDeleteCheck(
+        conflicts=[], resource_counts={"seeds": 3}, resources_token="3b1f0c9d"
+    )
+    client.delete_project.side_effect = _conflict_error(detail=RESOURCES_CHANGED)
+
+    result = runner.invoke(app, ["projects", "delete", "finance", "--delete-resources"], input="y\n")
+
+    assert result.exit_code == ExitCode.CONFLICT
+    # The console wraps a message of this length.
+    assert " ".join(result.stderr.split()).endswith(f"Error: {RESOURCES_CHANGED}")
 
 
 def test_delete_declined_at_the_prompt_deletes_nothing(client: MagicMock, runner: CliRunner) -> None:
     result = runner.invoke(app, ["projects", "delete", "finance", "--to", "default"], input="n\n")
 
     assert result.exit_code == ExitCode.CANCELLED
+    client.get_project_delete_check.assert_not_called()
     client.delete_project.assert_not_called()
 
 
 @pytest.mark.parametrize(
-    ("conflicts", "exit_code", "stderr"),
+    ("options", "check", "exit_code", "stderr"),
     [
-        ([], 0, "Project 'Finance' can be deleted, moving its resources to 'Default'.\n"),
-        ([NAME_CLASH], ExitCode.CONFLICT, CONFLICT_ERROR),
+        (
+            ["--to", "default"],
+            ProjectDeleteCheck(conflicts=[], resource_counts={"rulesets": 2}),
+            0,
+            "Project 'Finance' can be deleted, moving its 2 resources to 'Default'.\n",
+        ),
+        (
+            ["--to", "default"],
+            ProjectDeleteCheck(conflicts=[]),
+            0,
+            "Project 'Finance' can be deleted, moving all of its resources to 'Default'.\n",
+        ),
+        (["--to", "default"], ProjectDeleteCheck(conflicts=[NAME_CLASH]), ExitCode.CONFLICT, CONFLICT_ERROR),
+        (
+            ["--delete-resources"],
+            ProjectDeleteCheck(conflicts=[], resource_counts={"rulesets": 2}),
+            0,
+            "Project 'Finance' can be deleted, deleting its 2 resources.\n",
+        ),
+        (["--delete-resources"], ProjectDeleteCheck(conflicts=[IN_USE]), ExitCode.CONFLICT, DELETE_CONFLICT_ERROR),
     ],
-    ids=["no-conflicts", "conflict"],
+    ids=["move", "move-no-counts", "move-conflict", "delete-resources", "delete-resources-conflict"],
 )
 def test_delete_check_reports_the_conflicts_without_deleting(
     client: MagicMock,
     runner: CliRunner,
-    conflicts: list[ProjectDeleteConflict],
+    options: list[str],
+    check: ProjectDeleteCheck,
     exit_code: int,
     stderr: str,
 ) -> None:
-    client.get_project_delete_conflicts.return_value = conflicts
+    client.get_project_delete_check.return_value = check
 
-    result = runner.invoke(app, ["projects", "delete", "finance", "--to", "default", "--check"])
+    result = runner.invoke(app, ["projects", "delete", "finance", *options, "--check"])
 
     assert result.exit_code == exit_code
     assert result.stderr == stderr
-    client.get_project_delete_conflicts.assert_called_once_with(FINANCE, DEFAULT)
+    is_deleting_resources = options == ["--delete-resources"]
+    client.get_project_delete_check.assert_called_once_with(
+        FINANCE, None if is_deleting_resources else DEFAULT, delete_resources=is_deleting_resources
+    )
     client.delete_project.assert_not_called()

@@ -152,6 +152,11 @@ def print_info(message: str) -> None:
     console.print(f"[dim]{message}[/dim]")
 
 
+def describe_resource_count(count: int) -> str:
+    """Return `count` with the noun, such as `1 resource` or `3 resources`."""
+    return f"{count} resource" if count == 1 else f"{count} resources"
+
+
 def style_status(status: str) -> Text:
     """Wrap a run status string in the appropriate colour tag.
 
